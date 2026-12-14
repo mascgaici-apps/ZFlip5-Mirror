@@ -120,3 +120,11 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 - 只读采集 Activity Manager shell 帮助与当前任务/窗口所属 Display，研究已运行任务跨屏迁移，而不是重新启动 Activity。
 - 不执行状态覆盖、task/stack/display move、显示尺寸/DPI/scaling 修改、镜像或触控注入。
 - 不硬编码其他机型的 DeviceState ID。下一阶段根据 731N / 7310 真机返回的状态名称、任务命令支持情况和显示映射，设计带超时自动恢复与手动恢复入口的受控实验。
+
+
+## 1.0.0 受控任务迁移与并发状态实验
+
+- 增加统一任务清单采集、独立 TaskProbeActivity、动态识别 CONCURRENT_INNER_DEFAULT 状态、30 秒自动恢复看门狗与手动 reset。
+- 任务迁移仅允许本应用独立 TaskProbeActivity，并在迁移前核验目标 Display 尺寸；迁移后采集任务证据。
+- 增加 Secondary HOME / SystemUI 核验入口；不将普通任务迁移成功等同于原生桌面迁移成功。
+- 不修改分辨率、DPI、scaling，不执行录屏镜像或触摸注入；可见性、触摸与自动恢复必须在真机验证。
