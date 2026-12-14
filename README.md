@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.9.0-native-home-route-probe
+## 当前阶段：0.9.1-system-ui-decoration-probe
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -17,7 +17,9 @@ Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 - 增加 cmd window help 与 Display 0–3 的 wm size / wm density 只读查询，区分面板模式、系统覆盖尺寸和覆盖密度。
 - 增加系统默认 HOME Activity 解析、三星 One UI Home 包信息、窗口/任务和触摸显示关联的只读采集。
 - 增加“尝试在外屏请求 One UI 原生桌面”实验：通过公开 ActivityOptions 请求系统 HOME 在外屏启动，并记录预检；必须以 Shizuku 任务/窗口诊断确认实际 Display ID，不能把请求成功当作系统桌面已迁移。
-- 本阶段不修改系统显示参数，不注入触控，不声称已实现完整 One UI 路由。
+- 增加 Android Secondary HOME 解析、SystemUI 包信息、状态栏服务和 WindowManager per-display system-decoration 只读诊断。
+- 目标是确认外屏是否具备系统桌面/系统栏所需的系统装饰支持，以及三星 SystemUI 是否为 Display 1 创建了对应窗口。
+- 本阶段仍不修改系统显示参数、不写系统装饰配置、不注入触控；这些系统级配置通常需要 OEM/SystemUI 权限，不能由普通第三方 APK 假定可修改。
 
 ## 正式签名
 
@@ -72,9 +74,14 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 
 ## 0.9.0 原生 One UI HOME 路由实验
 
+（0.9.1 在此基础上增加系统装饰与 SystemUI 诊断。）
+
+## 0.9.1 One UI 系统界面路由诊断
+
 - 在统一诊断中解析系统当前默认 HOME Activity，并读取三星 `com.sec.android.app.launcher` 包信息。
 - 记录 One UI Home、SystemUI 相关 Activity/窗口与 Display 归属，并补充只读 `dumpsys input` 触摸设备/显示关联信息。
 - 新增“尝试在外屏请求 One UI 原生桌面”按钮：对系统 HOME Intent 执行副显示器启动预检，再通过 `ActivityOptions.setLaunchDisplayId()` 发出一次受控请求。
 - 请求不会修改系统参数；是否成功必须以系统任务和窗口实际 Display ID 为准。预检拒绝时不发起请求。
 - 这不是强制迁移 HOME、SystemUI 或所有系统窗口的实现；用于验证三星固件是否允许公开 API 将原生 HOME 放到外屏。
 - Shizuku 未运行或未授权时，普通诊断照常工作；所有输出仍汇总到同一个“复制全部诊断信息”结果中。
+- 额外读取系统 SECONDARY_HOME 解析结果、com.android.systemui 包组件、dumpsys window policy、dumpsys statusbar 和 cmd statusbar help，用于区分桌面 HOME、SystemUI 状态栏/通知面板与显示器系统装饰支持。
