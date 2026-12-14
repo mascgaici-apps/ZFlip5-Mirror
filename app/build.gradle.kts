@@ -9,8 +9,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-phase2"
+        versionCode = 3
+        versionName = "0.3.0-frame-diagnostics"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
