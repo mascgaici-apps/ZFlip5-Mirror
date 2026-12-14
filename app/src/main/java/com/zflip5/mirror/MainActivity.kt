@@ -9,6 +9,8 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Display
 import android.view.WindowManager
 import android.widget.Button
@@ -20,16 +22,17 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : Activity() {
+class MainActivity : Activity(), DisplayManager.DisplayListener {
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.4.0-display-routing"
+        private const val APP_VERSION = "0.5.0-display-observer"
     }
 
     private lateinit var diagnostics: TextView
     private var routeTestResult = "尚未执行外屏启动测试"
     private var latestDiagnosticText = ""
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -49,7 +52,7 @@ class MainActivity : Activity() {
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.4.0 · 系统显示路由实验"
+            text = "0.5.0 · 系统显示路由与动态监测"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -79,14 +82,30 @@ class MainActivity : Activity() {
         refreshDiagnostics()
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (::diagnostics.isInitialized) refreshDiagnostics()
+    override fun onStart() {
+        super.onStart()
+        displayManager().registerDisplayListener(this, mainHandler)
+        refreshDiagnostics()
     }
 
+    override fun onStop() {
+        displayManager().unregisterDisplayListener(this)
+        super.onStop()
+    }
+
+    override fun onDisplayAdded(displayId: Int) = refreshIfReady()
+    override fun onDisplayChanged(displayId: Int) = refreshIfReady()
+    override fun onDisplayRemoved(displayId: Int) = refreshIfReady()
+
+    private fun refreshIfReady() {
+        if (::diagnostics.isInitialized && !isFinishing) refreshDiagnostics()
+    }
+
+    private fun displayManager(): DisplayManager =
+        getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+
     private fun launchOnCoverDisplay() {
-        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        val target = dm.displays.firstOrNull {
+        val target = displayManager().displays.firstOrNull {
             it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
         }
         if (target == null) {
@@ -124,7 +143,7 @@ class MainActivity : Activity() {
     }
 
     private fun refreshDiagnostics() {
-        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val dm = displayManager()
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val out = StringBuilder()
 
@@ -145,30 +164,41 @@ class MainActivity : Activity() {
             out.append("当前窗口逻辑边界：").append(bounds.width()).append(" × ").append(bounds.height()).append(" px\n")
         }
 
+        val presentationIds = dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
+            .joinToString(", ") { it.displayId.toString() }
+        out.append("Presentation 类别 Display ID：").append(presentationIds.ifBlank { "无" }).append('\n')
         out.append("检测到的 Display 数量：").append(dm.displays.size).append("\n\n")
+
         dm.displays.forEach { display ->
-            val metrics = android.util.DisplayMetrics()
+            val realMetrics = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
-            display.getRealMetrics(metrics)
+            display.getRealMetrics(realMetrics)
+            val resourceMetrics = createDisplayContext(display).resources.displayMetrics
             val mode = display.mode
+
             out.append("--- Display ").append(display.displayId).append(" ---\n")
             out.append("名称：").append(display.name).append('\n')
             out.append("状态：").append(displayStateName(display.state)).append(" (").append(display.state).append(")\n")
-            out.append("逻辑/实际尺寸：").append(metrics.widthPixels).append(" × ").append(metrics.heightPixels).append(" px\n")
-            out.append("密度：").append(metrics.densityDpi).append(" dpi；density=").append(String.format(Locale.US, "%.3f", metrics.density)).append('\n')
+            out.append("真实显示尺寸：").append(realMetrics.widthPixels).append(" × ").append(realMetrics.heightPixels).append(" px\n")
+            out.append("真实显示密度：").append(realMetrics.densityDpi).append(" dpi；density=")
+                .append(String.format(Locale.US, "%.3f", realMetrics.density)).append('\n')
+            out.append("该屏幕应用资源尺寸：").append(resourceMetrics.widthPixels).append(" × ")
+                .append(resourceMetrics.heightPixels).append(" px\n")
+            out.append("该屏幕应用资源密度：").append(resourceMetrics.densityDpi).append(" dpi；density=")
+                .append(String.format(Locale.US, "%.3f", resourceMetrics.density)).append('\n')
             out.append("当前模式：").append(mode.physicalWidth).append(" × ").append(mode.physicalHeight)
                 .append(" @ ").append(String.format(Locale.US, "%.2f", mode.refreshRate)).append(" Hz\n")
             out.append("旋转：").append(display.rotation).append('\n')
-            out.append("Display 类型：").append(display.type).append('\n')
             out.append("Flags：0x").append(Integer.toHexString(display.flags)).append('\n')
             out.append("FLAG_PRESENTATION：").append((display.flags and Display.FLAG_PRESENTATION) != 0).append('\n')
+            out.append("FLAG_PRIVATE：").append((display.flags and Display.FLAG_PRIVATE) != 0).append('\n')
             out.append("是否默认屏幕：").append(display.displayId == Display.DEFAULT_DISPLAY).append("\n\n")
         }
 
         out.append("=== 显示路由实验 ===\n")
         out.append(routeTestResult).append('\n')
         out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI。")
-        out.append("\n外屏启动测试只验证 Android 是否允许把本应用 Activity 放到该 Display；不代表其他应用也一定允许。")
+        out.append("\nDisplay 状态变化会自动刷新诊断。外屏启动测试只验证本应用 Activity 是否能被系统放到目标 Display。")
         latestDiagnosticText = out.toString()
         diagnostics.text = latestDiagnosticText
     }
