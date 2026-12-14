@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.9.3-shizuku-display-inventory
+## 当前阶段：0.9.4-subhome-system-state-probe
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -94,3 +94,12 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 - Allows route preflight to use a system-discovered display ID even when the app framework does not enumerate a `Display` object; ActivityManager policy preflight remains mandatory.
 - Reports system-layer dimensions and the geometry-derived cover-display candidate in the unified diagnostics view.
 - Still read-only: no display size/density changes, display power changes, task migration, screen capture, or input injection.
+
+
+## 0.9.4 三星原生外屏 HOME / 状态策略诊断
+
+- 针对已观察到的 `com.android.systemui/.subscreen.SubHomeActivity`，新增 Secondary HOME 候选解析与 SystemUI Cover Service 组件筛选。
+- 新增只读 `dumpsys device_state`、`dumpsys power`，用于对照 CLOSED / OPENED 等折叠状态与三星 Flip 外屏电源策略。
+- 新增 SubHomeActivity 任务/可见性专项采集，以及 SurfaceFlinger 物理显示端口、模式和图层线索。
+- 所有数据仍汇总在原有统一诊断入口；所有新增 shell 命令均为固定只读查询，不启用/关闭显示器、不修改折叠状态、不修改 DPI/分辨率、不迁移任务、不注入触控。
+- 这些诊断用来区分“外屏面板是否存在”“Activity 是否创建/绘制”“系统是否保持 Activity 可见”“外屏是否处于普通 ON 或 DOZE”等不同层次，避免把启动请求误当成原生外屏桌面已接管。
