@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.7.0-display-route-probe
+## 当前阶段：0.8.0-shizuku-readonly
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -12,6 +12,7 @@ Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 - 对照请求 Display ID 与新 Activity 实际运行的 Display ID，记录系统是否真正接受路由。
 - 明确区分“新 Activity 在副屏启动”与“迁移已经运行的第三方 Activity/系统窗口”；后者尚未实现，也不能由该公开 API 推导。
 - 一键复制完整诊断信息，方便真机反馈。
+- 可选集成 Shizuku UserService，以 ADB shell 身份执行固定的只读系统查询，补充任务、窗口和显示信息；不执行任务迁移或显示设置变更。
 - 本阶段不自动修改系统分辨率/DPI，也不宣称能够强制改变 Samsung 的内外屏物理路由。
 
 ## 正式签名
@@ -55,3 +56,12 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 - 只有预检允许时才提交 setLaunchDisplayId 请求；新启动的 Activity 会记录请求 ID 与实际 Display ID 是否一致。
 - 这一步只验证系统允许的 Activity 启动目标，不会迁移已经运行的第三方窗口，也不会强制点亮内屏或切换三星物理显示链路。
 - 如果预检不允许，保留拒绝原因，不尝试隐藏 API、猜测三星私有命令或修改分辨率/DPI。
+
+
+## 0.8.0 Shizuku 系统级只读诊断
+
+- 在现有“刷新全部诊断（含 Shizuku）”入口中，可选请求 Shizuku 授权。
+- 授权后通过官方 Shizuku UserService 在 shell 身份下读取 `cmd activity help`、`dumpsys activity activities`、`dumpsys window displays` 和 `dumpsys display` 的有限筛选结果。
+- 仅用于确认当前固件暴露的任务/显示管理命令、任务所在 Display 与窗口焦点信息。
+- 不运行任何 task move、display move、wm size、wm density 或其他会改变设备状态的命令。
+- Shizuku 未运行或未授权时，普通诊断照常工作；所有输出仍汇总到同一个“复制全部诊断信息”结果中。
