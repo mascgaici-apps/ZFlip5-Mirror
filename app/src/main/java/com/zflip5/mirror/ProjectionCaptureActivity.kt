@@ -44,8 +44,9 @@ class ProjectionCaptureActivity : Activity() {
             override fun surfaceCreated(holder: SurfaceHolder) { attachVirtualDisplayIfReady() }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) { attachVirtualDisplayIfReady() }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
-                virtualDisplay?.release()
-                virtualDisplay = null
+                // Keep the MediaProjection and its single VirtualDisplay alive.
+                // The Surface may be recreated during folding / display reconfiguration.
+                runCatching { virtualDisplay?.setSurface(null) }
             }
         })
         root.addView(preview, LinearLayout.LayoutParams(-1, 0, 1f))
@@ -129,7 +130,6 @@ class ProjectionCaptureActivity : Activity() {
         val active = projection ?: return
         val surface = preview.holder.surface
         if (!surface.isValid || preview.width <= 0 || preview.height <= 0) return
-        virtualDisplay?.release()
         try {
             val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             val source = dm.getDisplay(0)
@@ -140,16 +140,25 @@ class ProjectionCaptureActivity : Activity() {
             }
             val width = preview.width.coerceAtLeast(1)
             val height = preview.height.coerceAtLeast(1)
-            virtualDisplay = active.createVirtualDisplay(
-                "ZFlip5Mirror-SystemDisplayCapture",
-                width,
-                height,
-                (metrics.densityDpi.takeIf { it > 0 } ?: resources.configuration.densityDpi).coerceAtLeast(1),
-                DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                surface,
-                null,
-                handler
-            )
+            val density = (metrics.densityDpi.takeIf { it > 0 } ?: resources.configuration.densityDpi).coerceAtLeast(1)
+            val existing = virtualDisplay
+            if (existing == null) {
+                // Android 14+ allows createVirtualDisplay() only once per consent token.
+                virtualDisplay = active.createVirtualDisplay(
+                    "ZFlip5Mirror-SystemDisplayCapture",
+                    width,
+                    height,
+                    density,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    surface,
+                    null,
+                    handler
+                )
+            } else {
+                // Reuse the same VirtualDisplay when SurfaceView is resized/recreated.
+                existing.resize(width, height, density)
+                existing.setSurface(surface)
+            }
             status.text = "投送已启动。源默认 Display=0；源尺寸=" + metrics.widthPixels + "x" + metrics.heightPixels +
                 "；预览区域=" + width + "x" + height + "。这只是画面捕获，不代表触摸已回传。"
         } catch (error: Throwable) {
