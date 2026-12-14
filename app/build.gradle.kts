@@ -36,8 +36,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 19
-        versionName = "1.2.0-inner-display-capture-probe"
+        versionCode = 20
+        versionName = "1.3.0-surfaceflinger-mirror-probe"
     }
 
     signingConfigs {
