@@ -171,6 +171,24 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             Regex("(?i)(HWC display|physicalPort|port=|activeMode|Display [0-9]|SubHomeActivity|SubScreenFallback|SysUICoverService|powerMode)"),
             100
         )
+        // Physical display IDs are 64-bit HWC identifiers, not DisplayManager's small integer IDs.
+        // AOSP Android 15/16 also contains SurfaceFlinger transaction 1044 for physical display mirroring.
+        // Probe it only with an invalid operation code (99): the AOSP implementation returns BAD_VALUE
+        // without creating or removing any mirror. This does not alter display state.
+        appendCommand(
+            out,
+            "SurfaceFlinger 物理显示唯一 ID（镜像源/目标识别，只读）",
+            "dumpsys SurfaceFlinger --display-id",
+            null,
+            40
+        )
+        appendCommand(
+            out,
+            "SurfaceFlinger 1044 镜像事务安全探测（无效操作码，不改变显示）",
+            "service call SurfaceFlinger 1044 i64 99",
+            null,
+            20
+        )
         appendCommand(
             out,
             "dumpsys activity activities（任务/Activity 与 Display 关联）",
