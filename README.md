@@ -13,21 +13,16 @@ Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
 ## 正式签名
 
-所有可交付测试 APK 必须使用同一份 Android keystore 签名。GitHub Actions 需要配置以下 Repository Secrets：
+本项目直接复用组织中其他 Android 项目已使用的正式签名，不生成新密钥、不要求重复上传。GitHub Actions 从组织级 Actions Secrets 读取：
 
-- `ANDROID_KEYSTORE_BASE64`：JKS/PKCS12 keystore 文件的 Base64 内容。
-- `ANDROID_KEYSTORE_PASSWORD`：keystore 密码。
-- `ANDROID_KEY_ALIAS`：签名 key alias。
-- `ANDROID_KEY_PASSWORD`：签名 key 密码。
+- `SIGNING_KEYSTORE_BASE64`
+- `SIGNING_STORE_PASSWORD`
+- `SIGNING_KEY_ALIAS`
+- `SIGNING_KEY_PASSWORD`
 
-密钥文件和密码不得提交到仓库，也不要粘贴到聊天中。配置位置：GitHub 仓库 → Settings → Secrets and variables → Actions → New repository secret。
+工作流会检查 keystore、alias、私钥密码，并核对 APK 证书 SHA-256 是否与组织现有正式证书一致。签名密钥只在 runner 临时目录使用，任务结束后清理。若 Actions 报告组织 Secret 不可用，应在组织 Secret 的 Repository access 中授权 `mascgaici-apps/ZFlip5-Mirror`，不需要重新创建或上传凭据。
 
-如需生成 Base64，可在本地对 keystore 文件执行：
-`base64 -w 0 your-release-key.jks`
-Windows PowerShell 可使用：
-`[Convert]::ToBase64String([IO.File]::ReadAllBytes("your-release-key.jks"))`
-
-务必备份 keystore 和密码。以后所有版本必须使用同一签名密钥，否则 Android 将拒绝覆盖安装更新。
+所有测试交付 APK 必须使用同一正式密钥签名。以后所有版本必须使用同一签名密钥，否则 Android 将拒绝覆盖安装更新。
 
 ## 构建
 
