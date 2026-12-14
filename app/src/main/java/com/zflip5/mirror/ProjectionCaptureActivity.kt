@@ -7,6 +7,8 @@ import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.media.projection.MediaProjectionConfig
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -67,7 +69,10 @@ class ProjectionCaptureActivity : Activity() {
     private fun requestCapture() {
         try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            startActivityForResult(manager.createScreenCaptureIntent(), REQUEST_CAPTURE)
+            val captureIntent = if (Build.VERSION.SDK_INT >= 34) {
+                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else manager.createScreenCaptureIntent()
+            startActivityForResult(captureIntent, REQUEST_CAPTURE)
         } catch (error: Throwable) {
             status.text = "打开系统授权失败：" + error.javaClass.simpleName + ": " + (error.message ?: "")
         }
