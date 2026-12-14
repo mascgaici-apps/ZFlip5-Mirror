@@ -184,7 +184,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         val isPrivate = (target.flags and Display.FLAG_PRIVATE) != 0
 
         try {
-            val allowed = ActivityManager.isActivityStartAllowedOnDisplay(this, target.displayId, launchIntent)
+            val allowed = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                .isActivityStartAllowedOnDisplay(this, target.displayId, launchIntent)
             routePreflightResult = "Display ${target.displayId}：允许启动=$allowed；" +
                 "副屏 Activity 特性=$supportsSecondaryActivities；私有屏幕=$isPrivate；" +
                 "状态=${displayStateName(target.state)}；flags=0x${Integer.toHexString(target.flags)}"
@@ -275,7 +276,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             if (display.displayId != Display.DEFAULT_DISPLAY) {
                 val probeIntent = Intent(this, MainActivity::class.java)
                 val canStartHere = try {
-                    ActivityManager.isActivityStartAllowedOnDisplay(this, display.displayId, probeIntent)
+                    (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                        .isActivityStartAllowedOnDisplay(this, display.displayId, probeIntent)
                 } catch (error: Exception) {
                     "检查异常：${error.javaClass.simpleName}"
                 }
