@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "1.1.0-auto-probe-migration"
+        private const val APP_VERSION = "1.2.0-inner-display-capture-probe"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -88,9 +88,14 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "1.0.0 · 任务迁移与双屏状态受控实验"
+            text = "1.2.0 · 内屏画面捕获与外屏投送实验"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
+        })
+
+        root.addView(Button(this).apply {
+            text = "打开：内屏画面捕获 / 外屏预览实验"
+            setOnClickListener { startActivity(Intent(this@MainActivity, ProjectionCaptureActivity::class.java)) }
         })
 
         diagnostics = TextView(this).apply {
