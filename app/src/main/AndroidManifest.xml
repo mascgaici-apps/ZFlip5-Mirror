@@ -4,6 +4,11 @@
         android:label="ZFlip5 Mirror"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
+            android:name=".TaskProbeActivity"
+            android:exported="false"
+            android:documentLaunchMode="always"
+            android:resizeableActivity="true" />
+        <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden"
             android:exported="true"
