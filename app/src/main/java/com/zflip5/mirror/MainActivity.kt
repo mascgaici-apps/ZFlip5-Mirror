@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "1.0.0-task-state-controlled-experiment"
+        private const val APP_VERSION = "1.1.0-auto-probe-migration"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -124,28 +124,23 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             setOnClickListener { requestExperimentAction("inventory") }
         })
         root.addView(Button(this).apply {
-            text = "2. 创建独立测试任务"
+            text = "自动创建并迁移独立测试窗口"
             setOnClickListener {
-                startActivity(Intent(this@MainActivity, TaskProbeActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
-                ))
+                val target = findCoverDisplayTargetId()
+                if (target == null || target == Display.DEFAULT_DISPLAY) {
+                    experimentResult = "未找到可信的外屏目标；未创建或迁移测试任务。"
+                    refreshDiagnostics()
+                } else requestExperimentAction("autoMoveProbe", -1, target)
             }
         })
         root.addView(Button(this).apply {
             text = "3. 请求并发双屏状态（30秒自动恢复）"
             setOnClickListener { requestExperimentAction("state") }
         })
-        root.addView(Button(this).apply {
-            text = "4. 将独立测试任务迁移到外屏"
-            setOnClickListener {
-                val task = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).appTasks
-                    .firstOrNull { it.taskInfo.baseActivity?.className == TaskProbeActivity::class.java.name }
-                val target = findCoverDisplayTargetId()
-                if (task == null || target == null) {
-                    experimentResult = "未找到独立测试任务或外屏 Display；请先创建测试任务并刷新诊断。"
-                    refreshDiagnostics()
-                } else requestExperimentAction("move", task.taskInfo.taskId, target)
-            }
+        root.addView(TextView(this).apply {
+            text = "自动流程会在默认显示器创建本应用测试窗口，再尝试迁移到外屏，并连续核验任务归属与可见性。"
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(8))
         })
         root.addView(Button(this).apply {
             text = "5. 核验迁移结果 / HOME / SystemUI"
@@ -267,6 +262,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
                     when (action) {
                         "inventory" -> service.collectTaskInventory()
                         "move" -> service.moveOwnTaskToDisplay(pendingExperimentTaskId, pendingExperimentDisplayId)
+                        "autoMoveProbe" -> service.createAndMoveProbeTask(pendingExperimentDisplayId)
                         "state" -> service.requestConcurrentStateWithWatchdog(30)
                         "reset" -> service.restoreDeviceState()
                         else -> service.collectReadOnlyDiagnostics()
