@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.8.0-shizuku-readonly"
+        private const val APP_VERSION = "0.8.1-shizuku-diagnostics-fix"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -46,6 +46,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     private var routePreflightResult = "尚未执行路由预检"
     private var shizukuDiagnosticResult = "尚未执行 Shizuku 扩展诊断"
     private var shizukuBinding = false
+    private var shizukuResultReceived = false
     private var latestDiagnosticText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var sensorManager: SensorManager
@@ -83,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.8.0 · 系统任务与显示链路只读诊断"
+            text = "0.8.1 · 系统任务与显示链路只读诊断"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -201,8 +202,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
 
     private val shizukuServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            shizukuBinding = false
             if (binder == null || !binder.pingBinder()) {
+                shizukuBinding = false
                 shizukuDiagnosticResult = "Shizuku 诊断服务连接无效。"
                 refreshIfReady()
                 return
@@ -217,6 +218,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
                     "扩展诊断失败：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
                 }
                 mainHandler.post {
+                    shizukuResultReceived = true
+                    shizukuBinding = false
                     shizukuDiagnosticResult = result
                     refreshIfReady()
                     runCatching { Shizuku.unbindUserService(shizukuUserServiceArgs, this, true) }
@@ -226,7 +229,9 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
 
         override fun onServiceDisconnected(name: ComponentName?) {
             shizukuBinding = false
-            shizukuDiagnosticResult = "Shizuku 诊断服务已断开。"
+            if (!shizukuResultReceived) {
+                shizukuDiagnosticResult = "Shizuku 诊断服务在返回结果前断开。"
+            }
             refreshIfReady()
         }
     }
@@ -260,6 +265,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         if (shizukuBinding) return
         try {
             shizukuBinding = true
+            shizukuResultReceived = false
             Shizuku.bindUserService(shizukuUserServiceArgs, shizukuServiceConnection)
             shizukuDiagnosticResult = "正在连接 Shizuku 只读诊断服务……"
         } catch (error: Throwable) {
