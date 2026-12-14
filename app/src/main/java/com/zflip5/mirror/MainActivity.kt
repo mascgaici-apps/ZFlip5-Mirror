@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.4-subhome-system-state-probe"
+        private const val APP_VERSION = "0.9.5-display-override-capability-probe"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.4 · 三星原生外屏 HOME / 电源策略诊断"
+            text = "0.9.5 · 外屏显示参数接口核验"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -98,16 +98,17 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         root.addView(diagnostics, LinearLayout.LayoutParams(-1, 0, 1f))
 
         root.addView(Button(this).apply {
-            text = "刷新全部诊断（含 Shizuku）"
+            text = "刷新诊断（含外屏参数接口对照）"
             setOnClickListener { refreshDiagnostics(); requestExtendedDiagnostics() }
         })
         root.addView(Button(this).apply {
             text = "复制全部诊断信息"
             setOnClickListener { copyDiagnostics() }
         })
-        root.addView(Button(this).apply {
-            text = "尝试在外屏请求 One UI 原生桌面"
-            setOnClickListener { requestNativeHomeOnCoverDisplay() }
+        root.addView(TextView(this).apply {
+            text = "原生 One UI HOME 路由在当前 One UI 7.0 实测会立即退回三星外屏桌面；本版本暂停重复启动，优先核验外屏独立参数修改能力。"
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(8))
         })
         root.addView(Button(this).apply {
             text = "尝试在外屏直接启动本应用（路由对照）"
