@@ -4,9 +4,11 @@ import android.app.Activity
 import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.Sensor
@@ -17,6 +19,7 @@ import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.IBinder
 import android.view.Display
 import android.view.WindowManager
 import android.widget.Button
@@ -27,17 +30,22 @@ import android.widget.Toast
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import rikka.shizuku.Shizuku
+import com.zflip5.mirror.shizuku.IReadOnlyDiagnostics
 
 class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventListener {
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.7.0-display-route-probe"
+        private const val APP_VERSION = "0.8.0-shizuku-readonly"
+        private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
     private lateinit var diagnostics: TextView
     private var routeTestResult = "尚未执行外屏启动测试"
     private var routePreflightResult = "尚未执行路由预检"
+    private var shizukuDiagnosticResult = "尚未执行 Shizuku 扩展诊断"
+    private var shizukuBinding = false
     private var latestDiagnosticText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var sensorManager: SensorManager
@@ -75,7 +83,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.7.0 · 直接显示路由能力验证"
+            text = "0.8.0 · 系统任务与显示链路只读诊断"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -89,8 +97,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         root.addView(diagnostics, LinearLayout.LayoutParams(-1, 0, 1f))
 
         root.addView(Button(this).apply {
-            text = "刷新显示器诊断"
-            setOnClickListener { refreshDiagnostics() }
+            text = "刷新全部诊断（含 Shizuku）"
+            setOnClickListener { refreshDiagnostics(); requestExtendedDiagnostics() }
         })
         root.addView(Button(this).apply {
             text = "复制全部诊断信息"
@@ -102,6 +110,9 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         })
 
         setContentView(ScrollView(this).apply { addView(root) })
+        Shizuku.addBinderReceivedListenerSticky(shizukuBinderReceivedListener)
+        Shizuku.addBinderDeadListener(shizukuBinderDeadListener)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionResultListener)
         refreshDiagnostics()
     }
 
@@ -119,6 +130,14 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         displayManager().unregisterDisplayListener(this)
         sensorManager.unregisterListener(this)
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeBinderReceivedListener(shizukuBinderReceivedListener)
+        Shizuku.removeBinderDeadListener(shizukuBinderDeadListener)
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionResultListener)
+        if (shizukuBinding) runCatching { Shizuku.unbindUserService(shizukuUserServiceArgs, shizukuServiceConnection, true) }
+        super.onDestroy()
     }
 
     override fun onDisplayAdded(displayId: Int) = refreshIfReady()
@@ -144,6 +163,110 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             hingeSensorStatus = "铰链传感器精度状态：$accuracy"
             refreshIfReady()
         }
+    }
+
+
+    private val shizukuBinderReceivedListener = Shizuku.OnBinderReceivedListener {
+        shizukuDiagnosticResult = "Shizuku 服务已连接；可刷新扩展只读诊断。"
+        refreshIfReady()
+    }
+
+    private val shizukuBinderDeadListener = Shizuku.OnBinderDeadListener {
+        shizukuDiagnosticResult = "Shizuku 服务已断开；普通显示诊断仍可使用。"
+        shizukuBinding = false
+        refreshIfReady()
+    }
+
+    private val shizukuPermissionResultListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+        if (requestCode == SHIZUKU_PERMISSION_REQUEST) {
+            if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                shizukuDiagnosticResult = "Shizuku 授权成功，正在读取只读系统信息……"
+                refreshIfReady()
+                bindReadOnlyDiagnosticsService()
+            } else {
+                shizukuDiagnosticResult = "Shizuku 授权未通过；未执行扩展诊断。"
+                refreshIfReady()
+            }
+        }
+    }
+
+    private val shizukuUserServiceArgs by lazy {
+        Shizuku.UserServiceArgs(
+            ComponentName(packageName, "com.zflip5.mirror.shizuku.ReadOnlyDiagnosticsService")
+        ).daemon(false)
+            .processNameSuffix("readonly")
+            .debuggable(BuildConfig.DEBUG)
+            .version(BuildConfig.VERSION_CODE)
+    }
+
+    private val shizukuServiceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            shizukuBinding = false
+            if (binder == null || !binder.pingBinder()) {
+                shizukuDiagnosticResult = "Shizuku 诊断服务连接无效。"
+                refreshIfReady()
+                return
+            }
+            val service = IReadOnlyDiagnostics.Stub.asInterface(binder)
+            shizukuDiagnosticResult = "已连接 Shizuku 诊断服务，正在采集只读信息……"
+            refreshIfReady()
+            Thread {
+                val result = try {
+                    service.collectReadOnlyDiagnostics()
+                } catch (error: Throwable) {
+                    "扩展诊断失败：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
+                }
+                mainHandler.post {
+                    shizukuDiagnosticResult = result
+                    refreshIfReady()
+                    runCatching { Shizuku.unbindUserService(shizukuUserServiceArgs, this, true) }
+                }
+            }.start()
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            shizukuBinding = false
+            shizukuDiagnosticResult = "Shizuku 诊断服务已断开。"
+            refreshIfReady()
+        }
+    }
+
+    private fun requestExtendedDiagnostics() {
+        try {
+            if (!Shizuku.pingBinder()) {
+                shizukuDiagnosticResult = "未检测到正在运行的 Shizuku 服务；普通显示诊断已刷新。"
+                refreshDiagnostics()
+                return
+            }
+            if (Shizuku.isPreV11()) {
+                shizukuDiagnosticResult = "当前 Shizuku API 版本过旧，不支持所需的 UserService。"
+                refreshDiagnostics()
+                return
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                shizukuDiagnosticResult = "请在 Shizuku 授权弹窗中允许 ZFlip5 Mirror 执行只读系统诊断。"
+                refreshDiagnostics()
+                Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
+                return
+            }
+            bindReadOnlyDiagnosticsService()
+        } catch (error: Throwable) {
+            shizukuDiagnosticResult = "Shizuku 检查失败：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
+            refreshDiagnostics()
+        }
+    }
+
+    private fun bindReadOnlyDiagnosticsService() {
+        if (shizukuBinding) return
+        try {
+            shizukuBinding = true
+            Shizuku.bindUserService(shizukuUserServiceArgs, shizukuServiceConnection)
+            shizukuDiagnosticResult = "正在连接 Shizuku 只读诊断服务……"
+        } catch (error: Throwable) {
+            shizukuBinding = false
+            shizukuDiagnosticResult = "无法连接 Shizuku 诊断服务：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
+        }
+        refreshDiagnostics()
     }
 
     private fun foldPostureName(angle: Float?): String {
@@ -286,10 +409,13 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             out.append('\n')
         }
 
+        out.append("=== Shizuku 扩展只读诊断 ===\n")
+        out.append("Shizuku Binder：").append(if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "已连接" else "未连接").append("\n")
+        out.append(shizukuDiagnosticResult).append("\n\n")
         out.append("=== 显示路由实验 ===\n")
         out.append(routePreflightResult).append('\n')
         out.append(routeTestResult).append('\n')
-        out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI。")
+        out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI；Shizuku 扩展仅执行固定只读查询。")
         out.append("\nDisplay 状态变化会自动刷新诊断。外屏启动测试先执行 ActivityManager 启动预检，再核对新 Activity 的实际 Display ID；它不迁移已经运行的第三方窗口，也不代表可强制路由整个系统界面。")
         latestDiagnosticText = out.toString()
         diagnostics.text = latestDiagnosticText
