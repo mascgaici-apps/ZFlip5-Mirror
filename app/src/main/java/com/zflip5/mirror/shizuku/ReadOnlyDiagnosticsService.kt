@@ -17,6 +17,20 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         appendCommand(out, "cmd activity help", "cmd activity help", null, 120)
         appendCommand(
             out,
+            "当前系统默认 HOME 解析结果（只读）",
+            "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME",
+            null,
+            20
+        )
+        appendCommand(
+            out,
+            "三星 One UI Home 包信息（只读）",
+            "dumpsys package com.sec.android.app.launcher",
+            Regex("(?i)(Package \\[|Activity|android.intent.action.MAIN|android.intent.category.HOME|exported=|enabled=|resizeable|taskAffinity|launchMode|permission)"),
+            80
+        )
+        appendCommand(
+            out,
             "cmd window help（显示尺寸/密度命令能力）",
             "cmd window help",
             Regex("(?i)(size|density|reset|scaling|display_id|display id)"),
@@ -43,14 +57,14 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             out,
             "dumpsys activity activities（任务/Activity 与 Display 关联）",
             "dumpsys activity activities",
-            Regex("(?i)(mResumedActivity|topResumedActivity|Task\\{|displayId|mDisplayId|mTaskId|mRootTaskId|Display #)"),
+            Regex("(?i)(mResumedActivity|topResumedActivity|Task\\{|displayId|mDisplayId|mTaskId|mRootTaskId|Display #|com\\.sec\\.android\\.app\\.launcher|com\\.android\\.systemui|HOME)"),
             100
         )
         appendCommand(
             out,
             "dumpsys window displays（窗口与显示器关联）",
             "dumpsys window displays",
-            Regex("(?i)(Display:|mDisplayId|mCurrentFocus|mFocusedApp|mBaseDisplayInfo|mDisplayInfo|mCurrentDisplayRect|displayId)"),
+            Regex("(?i)(Display:|mDisplayId|mCurrentFocus|mFocusedApp|mBaseDisplayInfo|mDisplayInfo|mCurrentDisplayRect|displayId|Window\\{|com\\.sec\\.android\\.app\\.launcher|com\\.android\\.systemui)"),
             100
         )
         appendCommand(
@@ -60,7 +74,14 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             Regex("(?i)(DisplayDeviceInfo|mDisplayInfo|mDisplayId|mState|mFlags|mName|mDisplayAddress|logicalDisplay)"),
             100
         )
-        return out.toString().take(24000)
+        appendCommand(
+            out,
+            "dumpsys input（触摸设备与显示关联，只读）",
+            "dumpsys input",
+            Regex("(?i)(Display Id|displayId|Viewport|Touch|Device:\\s|Surface|orientation|logicalFrame|physicalFrame)"),
+            100
+        )
+        return out.toString().take(30000)
     }
 
     private fun appendCommand(
