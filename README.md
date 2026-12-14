@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.9.4-subhome-system-state-probe
+## 当前阶段：0.9.5-display-override-capability-probe
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -103,3 +103,12 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 - 新增 SubHomeActivity 任务/可见性专项采集，以及 SurfaceFlinger 物理显示端口、模式和图层线索。
 - 所有数据仍汇总在原有统一诊断入口；所有新增 shell 命令均为固定只读查询，不启用/关闭显示器、不修改折叠状态、不修改 DPI/分辨率、不迁移任务、不注入触控。
 - 这些诊断用来区分“外屏面板是否存在”“Activity 是否创建/绘制”“系统是否保持 Activity 可见”“外屏是否处于普通 ON 或 DOZE”等不同层次，避免把启动请求误当成原生外屏桌面已接管。
+
+
+## 0.9.5 外屏显示参数接口核验
+
+- 暂停在 One UI 7.0 上已实测失败的“请求普通 HOME Activity 到外屏”按钮，避免重复触发系统回退。
+- 新增 Android `cmd window` 现代 WindowManager shell 接口与旧 `wm` 客户端的并行只读查询，覆盖 Display 0–7 的 size / density。
+- 保留 `cmd window help` 与 `wm help`，对比固件实际支持的命令语法。
+- 目的：确认外屏参数查询是否真的按 Display ID 生效，并判断 size/density 写入是否可能被旧客户端错误地路由到主屏。
+- 本版本不执行任何尺寸、密度或 scaling 写命令；在验证外屏独立写入和可靠回滚之前，不启用临时修改。
