@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.9.1-system-ui-decoration-probe
+## 当前阶段：0.9.2-dynamic-display-discovery
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -74,9 +74,9 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 
 ## 0.9.0 原生 One UI HOME 路由实验
 
-（0.9.1 在此基础上增加系统装饰与 SystemUI 诊断。）
+（0.9.2 在此基础上增加系统装饰与 SystemUI 诊断。）
 
-## 0.9.1 One UI 系统界面路由诊断
+## 0.9.2 One UI 系统界面路由诊断
 
 - 在统一诊断中解析系统当前默认 HOME Activity，并读取三星 `com.sec.android.app.launcher` 包信息。
 - 记录 One UI Home、SystemUI 相关 Activity/窗口与 Display 归属，并补充只读 `dumpsys input` 触摸设备/显示关联信息。
