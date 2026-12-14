@@ -7,6 +7,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -22,20 +26,35 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-class MainActivity : Activity(), DisplayManager.DisplayListener {
+class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventListener {
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.5.0-display-observer"
+        private const val APP_VERSION = "0.6.0-hinge-observer"
     }
 
     private lateinit var diagnostics: TextView
     private var routeTestResult = "尚未执行外屏启动测试"
     private var latestDiagnosticText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
+    private lateinit var sensorManager: SensorManager
+    private var hingeSensor: Sensor? = null
+    private var hingeAngleDegrees: Float? = null
+    private var hingeSensorStatus = "尚未检测"
+    private var lastHingeRefreshAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        sensorManager = getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        hingeSensor = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            sensorManager.getDefaultSensor(Sensor.TYPE_HINGE_ANGLE)
+        } else null
+        hingeSensorStatus = when {
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> "系统版本不支持公开铰链角度传感器接口"
+            hingeSensor == null -> "设备未向第三方应用公开 TYPE_HINGE_ANGLE"
+            else -> "已发现：${hingeSensor?.name ?: "Hinge angle"}（${hingeSensor?.vendor ?: "未知厂商"}）"
+        }
 
         if (intent.getBooleanExtra(EXTRA_ROUTE_PROBE, false)) {
             val requested = intent.getIntExtra(EXTRA_REQUESTED_DISPLAY, Display.INVALID_DISPLAY)
@@ -85,17 +104,52 @@ class MainActivity : Activity(), DisplayManager.DisplayListener {
     override fun onStart() {
         super.onStart()
         displayManager().registerDisplayListener(this, mainHandler)
+        hingeSensor?.let {
+            val registered = sensorManager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+            if (!registered) hingeSensorStatus = "铰链角度传感器注册失败"
+        }
         refreshDiagnostics()
     }
 
     override fun onStop() {
         displayManager().unregisterDisplayListener(this)
+        sensorManager.unregisterListener(this)
         super.onStop()
     }
 
     override fun onDisplayAdded(displayId: Int) = refreshIfReady()
     override fun onDisplayChanged(displayId: Int) = refreshIfReady()
     override fun onDisplayRemoved(displayId: Int) = refreshIfReady()
+
+    override fun onSensorChanged(event: SensorEvent?) {
+        if (event?.sensor?.type != Sensor.TYPE_HINGE_ANGLE || event.values.isEmpty()) return
+        val angle = event.values[0].coerceIn(0f, 360f)
+        val previous = hingeAngleDegrees
+        hingeAngleDegrees = angle
+        if (previous == null || kotlin.math.abs(previous - angle) >= 1f) {
+            val now = System.currentTimeMillis()
+            if (now - lastHingeRefreshAt >= 250L) {
+                lastHingeRefreshAt = now
+                refreshIfReady()
+            }
+        }
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+        if (sensor?.type == Sensor.TYPE_HINGE_ANGLE) {
+            hingeSensorStatus = "铰链传感器精度状态：$accuracy"
+            refreshIfReady()
+        }
+    }
+
+    private fun foldPostureName(angle: Float?): String {
+        if (angle == null) return "暂无角度数据"
+        return when {
+            angle <= 15f -> "接近合拢"
+            angle >= 165f -> "接近平展"
+            else -> "折叠/帐篷等中间姿态"
+        }
+    }
 
     private fun refreshIfReady() {
         if (::diagnostics.isInitialized && !isFinishing) refreshDiagnostics()
@@ -155,6 +209,11 @@ class MainActivity : Activity(), DisplayManager.DisplayListener {
         out.append("Android：").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append('\n')
         out.append("系统版本标识：").append(Build.DISPLAY).append('\n')
         out.append("当前 Activity Display ID：").append(currentActivityDisplayId()).append('\n')
+        out.append("=== 折叠姿态传感器 ===\\n")
+        out.append("铰链传感器：").append(hingeSensorStatus).append('\\n')
+        out.append("当前铰链角度：").append(hingeAngleDegrees?.let { String.format(Locale.US, "%.1f°", it) } ?: "无数据").append('\\n')
+        out.append("姿态判断：").append(foldPostureName(hingeAngleDegrees)).append("\\n")
+        out.append("说明：角度仅用于观察折叠状态，不会强制点亮内屏/外屏或改变系统显示路由。\\n")
         out.append("支持在副显示器启动 Activity：").append(
             packageManager.hasSystemFeature("android.software.activities_on_secondary_displays")
         ).append('\n')
