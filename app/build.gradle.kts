@@ -26,8 +26,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.5.0-display-observer"
+        versionCode = 6
+        versionName = "0.6.0-hinge-observer"
     }
 
     signingConfigs {
