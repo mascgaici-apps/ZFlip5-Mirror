@@ -7,7 +7,6 @@ import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.util.TypedValue
-import android.view.Gravity
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -16,6 +15,12 @@ import android.widget.TextView
 class MainActivity : Activity() {
     private lateinit var diagnostics: TextView
     private val projectionRequest = 4101
+    private var displayListenerRegistered = false
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshDiagnostics()
+        override fun onDisplayChanged(displayId: Int) = refreshDiagnostics()
+        override fun onDisplayRemoved(displayId: Int) = refreshDiagnostics()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -28,7 +33,7 @@ class MainActivity : Activity() {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
         })
         root.addView(TextView(this).apply {
-            text = "第一阶段 · 双屏与采集能力验证"
+            text = "第二阶段 · 动态显示器检测与投射稳定性"
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             setPadding(0, dp(6), 0, dp(18))
         })
@@ -60,7 +65,21 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::diagnostics.isInitialized) refreshDiagnostics()
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        if (!displayListenerRegistered) {
+            dm.registerDisplayListener(displayListener, null)
+            displayListenerRegistered = true
+        }
+        refreshDiagnostics()
+    }
+
+    override fun onPause() {
+        if (displayListenerRegistered) {
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            dm.unregisterDisplayListener(displayListener)
+            displayListenerRegistered = false
+        }
+        super.onPause()
     }
 
     private fun requestCapture() {
@@ -90,7 +109,7 @@ class MainActivity : Activity() {
             .append(android.os.Build.MODEL).append('\n')
         out.append("Android：").append(android.os.Build.VERSION.RELEASE)
             .append(" / API ").append(android.os.Build.VERSION.SDK_INT).append('\n')
-        out.append("应用版本：0.1.0-phase1\n")
+        out.append("应用版本：0.2.0-phase2\n")
         out.append("显示器数量：").append(dm.displays.size).append("\n\n")
         dm.displays.forEach { display ->
             val mode = display.mode
@@ -112,7 +131,9 @@ class MainActivity : Activity() {
         }
         out.append("采集状态：").append(if (ProjectionService.isRunning) "运行中" else "未运行")
             .append('\n')
-        out.append("注意：显示器角色按运行时枚举，不硬编码外屏 Display ID。")
+        out.append("监听状态：Activity 动态显示器监听已")
+            .append(if (displayListenerRegistered) "启用" else "暂停").append('\n')
+        out.append("说明：显示器角色按运行时枚举，不硬编码外屏 Display ID。")
         diagnostics.text = out.toString()
     }
 
