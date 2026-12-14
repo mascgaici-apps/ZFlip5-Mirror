@@ -35,6 +35,22 @@ class ProjectionService : Service() {
         const val EXTRA_RESULT_DATA = "result_data"
         @Volatile var isRunning = false
             private set
+        @Volatile var frameCount = 0L
+            private set
+        @Volatile var darkFrameCount = 0L
+            private set
+        @Volatile var lastFrameMeanLuma = -1.0
+            private set
+        @Volatile var lastFrameDarkPercent = -1.0
+            private set
+        @Volatile var lastFrameTimeMs = 0L
+            private set
+        @Volatile var captureWidth = 0
+            private set
+        @Volatile var captureHeight = 0
+            private set
+        @Volatile var presentationDisplay = -1
+            private set
         private const val CHANNEL_ID = "zflip_mirror_projection"
         private const val NOTIFICATION_ID = 5101
     }
@@ -88,6 +104,13 @@ class ProjectionService : Service() {
             val width = metrics.widthPixels.coerceAtLeast(1)
             val height = metrics.heightPixels.coerceAtLeast(1)
             val density = metrics.densityDpi.coerceAtLeast(1)
+            captureWidth = width
+            captureHeight = height
+            frameCount = 0
+            darkFrameCount = 0
+            lastFrameMeanLuma = -1.0
+            lastFrameDarkPercent = -1.0
+            lastFrameTimeMs = 0L
 
             imageReader = ImageReader.newInstance(width, height, android.graphics.PixelFormat.RGBA_8888, 3)
             imageReader?.setOnImageAvailableListener({ reader ->
@@ -95,10 +118,17 @@ class ProjectionService : Service() {
                 try {
                     val bitmap = imageToBitmap(image)
                     if (bitmap != null) {
-                        // Do not recycle the previous frame here: the presentation may still be drawing it.
-                        latestBitmap = bitmap
+                        val stats = measureFrame(bitmap)
                         val count = frames.incrementAndGet()
-                        presentation?.updateFrame(bitmap, count, width, height)
+                        frameCount = count
+                        lastFrameMeanLuma = stats.first
+                        lastFrameDarkPercent = stats.second
+                        if (stats.second >= 95.0) darkFrameCount++
+                        lastFrameTimeMs = System.currentTimeMillis()
+                        val old = latestBitmap
+                        latestBitmap = bitmap
+                        presentation?.updateFrame(bitmap, count, width, height, stats.first, stats.second)
+                        if (old != null && old !== bitmap && !old.isRecycled) old.recycle()
                     }
                 } catch (_: Exception) {
                 } finally {
@@ -143,7 +173,10 @@ class ProjectionService : Service() {
         try {
             presentation = MirrorPresentation(this, target).also { it.show() }
             presentationDisplayId = target.displayId
-            latestBitmap?.let { presentation?.updateFrame(it, frames.get(), it.width, it.height) }
+            presentationDisplay = target.displayId
+            latestBitmap?.let {
+                presentation?.updateFrame(it, frames.get(), it.width, it.height, lastFrameMeanLuma, lastFrameDarkPercent)
+            }
             updateNotification("已连接副显示器 Display " + target.displayId)
         } catch (_: Exception) {
             dismissPresentation()
@@ -155,6 +188,33 @@ class ProjectionService : Service() {
         try { presentation?.dismiss() } catch (_: Exception) {}
         presentation = null
         presentationDisplayId = null
+        presentationDisplay = -1
+    }
+
+    private fun measureFrame(bitmap: Bitmap): Pair<Double, Double> {
+        val stepX = (bitmap.width / 32).coerceAtLeast(1)
+        val stepY = (bitmap.height / 32).coerceAtLeast(1)
+        var total = 0.0
+        var dark = 0
+        var samples = 0
+        var y = 0
+        while (y < bitmap.height) {
+            var x = 0
+            while (x < bitmap.width) {
+                val pixel = bitmap.getPixel(x, y)
+                val r = (pixel shr 16) and 0xff
+                val g = (pixel shr 8) and 0xff
+                val b = pixel and 0xff
+                val luma = 0.2126 * r + 0.7152 * g + 0.0722 * b
+                total += luma
+                if (luma < 8.0) dark++
+                samples++
+                x += stepX
+            }
+            y += stepY
+        }
+        if (samples == 0) return Pair(0.0, 100.0)
+        return Pair(total / samples, dark * 100.0 / samples)
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -237,8 +297,8 @@ class ProjectionService : Service() {
             frameView = FrameView(context)
             setContentView(frameView)
         }
-        fun updateFrame(bitmap: Bitmap, count: Long, w: Int, h: Int) {
-            if (::frameView.isInitialized) frameView.update(bitmap, count, w, h)
+        fun updateFrame(bitmap: Bitmap, count: Long, w: Int, h: Int, luma: Double, darkPercent: Double) {
+            if (::frameView.isInitialized) frameView.update(bitmap, count, w, h, luma, darkPercent)
         }
     }
 
@@ -246,9 +306,9 @@ class ProjectionService : Service() {
         @Volatile private var bitmap: Bitmap? = null
         @Volatile private var caption = "等待画面帧…"
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        fun update(frame: Bitmap, count: Long, sourceW: Int, sourceH: Int) {
+        fun update(frame: Bitmap, count: Long, sourceW: Int, sourceH: Int, luma: Double, darkPercent: Double) {
             bitmap = frame
-            caption = "帧 " + count + " · " + sourceW + "×" + sourceH
+            caption = "帧 " + count + " · " + sourceW + "×" + sourceH + " · 亮度 " + String.format("%.1f", luma) + " · 黑像素 " + String.format("%.1f", darkPercent) + "%"
             postInvalidate()
         }
         override fun onDraw(canvas: Canvas) {
