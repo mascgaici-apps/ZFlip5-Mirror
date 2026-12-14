@@ -24,10 +24,31 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         )
         appendCommand(
             out,
+            "系统 Secondary HOME 解析结果（只读）",
+            "cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME",
+            null,
+            20
+        )
+        appendCommand(
+            out,
             "三星 One UI Home 包信息（只读）",
             "dumpsys package com.sec.android.app.launcher",
             Regex("(?i)(Package \\[|Activity|android.intent.action.MAIN|android.intent.category.HOME|exported=|enabled=|resizeable|taskAffinity|launchMode|permission)"),
             80
+        )
+        appendCommand(
+            out,
+            "Android SystemUI 包信息（只读）",
+            "dumpsys package com.android.systemui",
+            Regex("(?i)(Package \\[|Activity|Service|Receiver|android.intent.action|android.intent.category|exported=|enabled=|permission|statusbar|notification|keyguard)"),
+            100
+        )
+        appendCommand(
+            out,
+            "cmd statusbar help（系统状态栏命令能力，只读）",
+            "cmd statusbar help",
+            null,
+            100
         )
         appendCommand(
             out,
@@ -64,7 +85,21 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             out,
             "dumpsys window displays（窗口与显示器关联）",
             "dumpsys window displays",
-            Regex("(?i)(Display:|mDisplayId|mCurrentFocus|mFocusedApp|mBaseDisplayInfo|mDisplayInfo|mCurrentDisplayRect|displayId|Window\\{|com\\.sec\\.android\\.app\\.launcher|com\\.android\\.systemui)"),
+            Regex("(?i)(Display:|mDisplayId|mCurrentFocus|mFocusedApp|mBaseDisplayInfo|mDisplayInfo|mCurrentDisplayRect|displayId|Window\\{|com\\.sec\\.android\\.app\\.launcher|com\\.android\\.systemui|shouldShowSystemDecors|supportsSystemDecorations|SystemDecor|mHasStatusBar|mHasNavigationBar|mDisplayPolicy|mImeInputTarget)"),
+            100
+        )
+        appendCommand(
+            out,
+            "dumpsys window policy（系统栏/窗口策略，只读）",
+            "dumpsys window policy",
+            Regex("(?i)(display|statusbar|navigationbar|notification|keyguard|system decor|systemdecor|mDisplayId|mHasStatusBar|mHasNavigationBar)"),
+            100
+        )
+        appendCommand(
+            out,
+            "dumpsys statusbar（状态栏/通知面板服务状态，只读）",
+            "dumpsys statusbar",
+            Regex("(?i)(display|notification|shade|panel|expanded|statusbar|keyguard|barState|mState|mDisplayId|mCurrentUser)"),
             100
         )
         appendCommand(
