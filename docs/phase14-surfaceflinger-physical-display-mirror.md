@@ -23,9 +23,9 @@ This is an AOSP implementation detail, not a public Android SDK contract. Samsun
 
 The existing unified read-only diagnostics entry now additionally collects:
 1. `dumpsys SurfaceFlinger --display-id` to obtain the physical display IDs.
-2. `service call SurfaceFlinger 1044 i64 99` as a non-mutating transaction probe. Operation 99 is deliberately invalid; the AOSP implementation returns BAD_VALUE for it without creating or removing a mirror.
+2. No `service call` is issued. Although AOSP returns `BAD_VALUE` for an invalid operation, Samsung firmware may modify or repurpose the transaction. The app therefore does not probe transaction 1044 until firmware-specific behavior is established.
 
-No display-mirroring operation is executed in this phase. No display state, resolution, density, task placement, or input routing is changed.
+No display-mirroring operation or undocumented SurfaceFlinger transaction is executed in this phase. No display state, resolution, density, task placement, or input routing is changed.
 
 ## Required next evidence
 
