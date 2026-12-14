@@ -27,7 +27,10 @@ android {
     namespace = "com.zflip5.mirror"
     compileSdk = 36
 
-    buildFeatures { aidl = true }
+    buildFeatures {
+        aidl = true
+        buildConfig = true
+    }
 
     defaultConfig {
         applicationId = "com.zflip5.mirror"
