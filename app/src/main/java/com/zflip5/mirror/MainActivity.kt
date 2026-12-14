@@ -1,51 +1,59 @@
 package com.zflip5.mirror
 
 import android.app.Activity
+import android.app.ActivityOptions
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.hardware.display.DisplayManager
-import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.util.TypedValue
+import android.view.Display
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : Activity() {
+    companion object {
+        private const val EXTRA_ROUTE_PROBE = "route_probe"
+        private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
+        private const val APP_VERSION = "0.4.0-display-routing"
+    }
+
     private lateinit var diagnostics: TextView
-    private val projectionRequest = 4101
-    private var displayListenerRegistered = false
-    private val refreshHandler = Handler(Looper.getMainLooper())
-    private val refreshTask = object : Runnable {
-        override fun run() {
-            if (::diagnostics.isInitialized && displayListenerRegistered) refreshDiagnostics()
-            refreshHandler.postDelayed(this, 1000L)
-        }
-    }
-    private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(displayId: Int) = refreshDiagnostics()
-        override fun onDisplayChanged(displayId: Int) = refreshDiagnostics()
-        override fun onDisplayRemoved(displayId: Int) = refreshDiagnostics()
-    }
+    private var routeTestResult = "尚未执行外屏启动测试"
+    private var latestDiagnosticText = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        if (intent.getBooleanExtra(EXTRA_ROUTE_PROBE, false)) {
+            val requested = intent.getIntExtra(EXTRA_REQUESTED_DISPLAY, Display.INVALID_DISPLAY)
+            val actual = currentActivityDisplayId()
+            routeTestResult = "外屏启动请求 Display $requested；本 Activity 实际运行于 Display $actual"
+        }
+
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(24), dp(20), dp(20))
+            setPadding(dp(18), dp(22), dp(18), dp(18))
         }
         root.addView(TextView(this).apply {
             text = "ZFlip5 Mirror"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
+            textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "第二阶段 · 动态显示器检测与投射稳定性"
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            setPadding(0, dp(6), 0, dp(18))
+            text = "0.4.0 · 系统显示路由实验"
+            textSize = 14f
+            setPadding(0, dp(5), 0, dp(12))
         })
+
         diagnostics = TextView(this).apply {
             textSize = 13f
             setTextIsSelectable(true)
@@ -53,109 +61,132 @@ class MainActivity : Activity() {
             setBackgroundColor(0xFFEFF2F6.toInt())
         }
         root.addView(diagnostics, LinearLayout.LayoutParams(-1, 0, 1f))
+
         root.addView(Button(this).apply {
             text = "刷新显示器诊断"
             setOnClickListener { refreshDiagnostics() }
         })
         root.addView(Button(this).apply {
-            text = "授权并开始外屏投射测试"
-            setOnClickListener { requestCapture() }
+            text = "复制全部诊断信息"
+            setOnClickListener { copyDiagnostics() }
         })
         root.addView(Button(this).apply {
-            text = "停止投射"
-            setOnClickListener {
-                stopService(Intent(this@MainActivity, ProjectionService::class.java))
-                refreshDiagnostics()
-            }
+            text = "尝试在外屏直接启动本应用"
+            setOnClickListener { launchOnCoverDisplay() }
         })
+
         setContentView(ScrollView(this).apply { addView(root) })
         refreshDiagnostics()
     }
 
     override fun onResume() {
         super.onResume()
+        if (::diagnostics.isInitialized) refreshDiagnostics()
+    }
+
+    private fun launchOnCoverDisplay() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-        if (!displayListenerRegistered) {
-            dm.registerDisplayListener(displayListener, null)
-            displayListenerRegistered = true
+        val target = dm.displays.firstOrNull {
+            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
         }
-        refreshDiagnostics()
-        refreshHandler.removeCallbacks(refreshTask)
-        refreshHandler.post(refreshTask)
-    }
-
-    override fun onPause() {
-        refreshHandler.removeCallbacks(refreshTask)
-        if (displayListenerRegistered) {
-            val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
-            dm.unregisterDisplayListener(displayListener)
-            displayListenerRegistered = false
+        if (target == null) {
+            routeTestResult = "没有检测到处于点亮状态的非默认 Display"
+            refreshDiagnostics()
+            Toast.makeText(this, routeTestResult, Toast.LENGTH_LONG).show()
+            return
         }
-        super.onPause()
+
+        val launchIntent = Intent(this, MainActivity::class.java).apply {
+            putExtra(EXTRA_ROUTE_PROBE, true)
+            putExtra(EXTRA_REQUESTED_DISPLAY, target.displayId)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+        }
+
+        try {
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(target.displayId)
+            startActivity(launchIntent, options.toBundle())
+            routeTestResult = "已提交在 Display ${target.displayId} 启动本应用的请求；请看新页面顶部诊断中的实际 Display ID。"
+            refreshDiagnostics()
+        } catch (error: Exception) {
+            routeTestResult = "系统拒绝在 Display ${target.displayId} 启动 Activity：${error.javaClass.simpleName}: ${error.message ?: "无详细信息"}"
+            refreshDiagnostics()
+            Toast.makeText(this, "外屏启动失败，原因已记录，可复制诊断信息", Toast.LENGTH_LONG).show()
+        }
     }
 
-    private fun requestCapture() {
-        val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        startActivityForResult(manager.createScreenCaptureIntent(), projectionRequest)
-    }
-
-    @Deprecated("Deprecated by Android, retained for platform compatibility")
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == projectionRequest && resultCode == RESULT_OK && data != null) {
-            val serviceIntent = Intent(this, ProjectionService::class.java).apply {
-                putExtra(ProjectionService.EXTRA_RESULT_CODE, resultCode)
-                putExtra(ProjectionService.EXTRA_RESULT_DATA, data)
-            }
-            startForegroundService(serviceIntent)
-            diagnostics.text = "系统授权已取得，正在启动采集服务…\n\n" + diagnostics.text
-        } else if (requestCode == projectionRequest) {
-            diagnostics.text = "用户取消了屏幕捕获授权。\n\n" + diagnostics.text
+    private fun currentActivityDisplayId(): Int {
+        return if (Build.VERSION.SDK_INT >= 30) {
+            display?.displayId ?: Display.INVALID_DISPLAY
+        } else {
+            @Suppress("DEPRECATION")
+            (getSystemService(Context.WINDOW_SERVICE) as WindowManager).defaultDisplay.displayId
         }
     }
 
     private fun refreshDiagnostics() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val out = StringBuilder()
-        out.append("设备：").append(android.os.Build.MANUFACTURER).append(" ")
-            .append(android.os.Build.MODEL).append('\n')
-        out.append("Android：").append(android.os.Build.VERSION.RELEASE)
-            .append(" / API ").append(android.os.Build.VERSION.SDK_INT).append('\n')
-        out.append("应用版本：0.3.0-frame-diagnostics\n")
-        out.append("显示器数量：").append(dm.displays.size).append("\n\n")
+
+        out.append("=== ZFlip5 Mirror 系统显示诊断 ===\n")
+        out.append("采集时间：").append(SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())).append('\n')
+        out.append("应用版本：").append(APP_VERSION).append('\n')
+        out.append("设备：").append(Build.MANUFACTURER).append(" ").append(Build.MODEL).append('\n')
+        out.append("产品代号：").append(Build.DEVICE).append('\n')
+        out.append("Android：").append(Build.VERSION.RELEASE).append(" / API ").append(Build.VERSION.SDK_INT).append('\n')
+        out.append("系统版本标识：").append(Build.DISPLAY).append('\n')
+        out.append("当前 Activity Display ID：").append(currentActivityDisplayId()).append('\n')
+        out.append("支持在副显示器启动 Activity：").append(
+            packageManager.hasSystemFeature("android.software.activities_on_secondary_displays")
+        ).append('\n')
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            val bounds = wm.currentWindowMetrics.bounds
+            out.append("当前窗口逻辑边界：").append(bounds.width()).append(" × ").append(bounds.height()).append(" px\n")
+        }
+
+        out.append("检测到的 Display 数量：").append(dm.displays.size).append("\n\n")
         dm.displays.forEach { display ->
-            val mode = display.mode
             val metrics = android.util.DisplayMetrics()
             @Suppress("DEPRECATION")
             display.getRealMetrics(metrics)
-            out.append("Display ").append(display.displayId)
-                .append(if (display.displayId == 0) "（默认）" else "（副显示）").append('\n')
-            out.append("  名称：").append(display.name).append('\n')
-            out.append("  状态：").append(display.state).append('\n')
-            out.append("  实际尺寸：").append(metrics.widthPixels).append(" × ")
-                .append(metrics.heightPixels).append(" px\n")
-            out.append("  密度：").append(metrics.densityDpi).append(" dpi\n")
-            out.append("  模式：").append(mode.physicalWidth).append(" × ")
-                .append(mode.physicalHeight).append(" @ ")
-                .append(String.format("%.1f", mode.refreshRate)).append(" Hz\n")
-            out.append("  旋转：").append(display.rotation).append(" flags=0x")
-                .append(Integer.toHexString(display.flags)).append("\n\n")
+            val mode = display.mode
+            out.append("--- Display ").append(display.displayId).append(" ---\n")
+            out.append("名称：").append(display.name).append('\n')
+            out.append("状态：").append(displayStateName(display.state)).append(" (").append(display.state).append(")\n")
+            out.append("逻辑/实际尺寸：").append(metrics.widthPixels).append(" × ").append(metrics.heightPixels).append(" px\n")
+            out.append("密度：").append(metrics.densityDpi).append(" dpi；density=").append(String.format(Locale.US, "%.3f", metrics.density)).append('\n')
+            out.append("当前模式：").append(mode.physicalWidth).append(" × ").append(mode.physicalHeight)
+                .append(" @ ").append(String.format(Locale.US, "%.2f", mode.refreshRate)).append(" Hz\n")
+            out.append("旋转：").append(display.rotation).append('\n')
+            out.append("Display 类型：").append(display.type).append('\n')
+            out.append("Flags：0x").append(Integer.toHexString(display.flags)).append('\n')
+            out.append("FLAG_PRESENTATION：").append(display.flags and Display.FLAG_PRESENTATION != 0).append('\n')
+            out.append("是否默认屏幕：").append(display.displayId == Display.DEFAULT_DISPLAY).append("\n\n")
         }
-        out.append("采集状态：").append(if (ProjectionService.isRunning) "运行中" else "未运行")
-            .append('\n')
-        out.append("监听状态：Activity 动态显示器监听已")
-            .append(if (displayListenerRegistered) "启用" else "暂停").append('\n')
-        out.append("\n--- 采集帧诊断 ---\\n")
-        out.append("采集尺寸：").append(ProjectionService.captureWidth).append(" × ")
-            .append(ProjectionService.captureHeight).append(" px\\n")
-        out.append("收到帧数：").append(ProjectionService.frameCount).append('\\n')
-        out.append("连续近黑帧数：").append(ProjectionService.darkFrameCount).append('\\n')
-        out.append("最近帧平均亮度：").append(if (ProjectionService.lastFrameMeanLuma < 0) "暂无" else String.format("%.1f / 255", ProjectionService.lastFrameMeanLuma)).append('\\n')
-        out.append("最近帧近黑像素比例：").append(if (ProjectionService.lastFrameDarkPercent < 0) "暂无" else String.format("%.1f%%", ProjectionService.lastFrameDarkPercent)).append('\\n')
-        out.append("最近帧时间：").append(if (ProjectionService.lastFrameTimeMs == 0L) "暂无" else (System.currentTimeMillis() - ProjectionService.lastFrameTimeMs).toString() + " ms 前").append('\\n')
-        out.append("Presentation 目标 Display：").append(ProjectionService.presentationDisplay).append('\\n')
-        out.append("说明：亮度/黑像素为采集帧抽样统计；近黑不等于一定是内屏未点亮。")
-        diagnostics.text = out.toString()
+
+        out.append("=== 显示路由实验 ===\n")
+        out.append(routeTestResult).append('\n')
+        out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI。")
+        out.append("\n外屏启动测试只验证 Android 是否允许把本应用 Activity 放到该 Display；不代表其他应用也一定允许。")
+        latestDiagnosticText = out.toString()
+        diagnostics.text = latestDiagnosticText
+    }
+
+    private fun copyDiagnostics() {
+        if (latestDiagnosticText.isBlank()) refreshDiagnostics()
+        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("ZFlip5 Mirror diagnostics", latestDiagnosticText))
+        Toast.makeText(this, "诊断信息已复制，可以直接粘贴发送", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun displayStateName(state: Int): String = when (state) {
+        Display.STATE_OFF -> "关闭"
+        Display.STATE_ON -> "点亮"
+        Display.STATE_DOZE -> "Doze"
+        Display.STATE_DOZE_SUSPEND -> "Doze Suspend"
+        Display.STATE_UNKNOWN -> "未知"
+        else -> "其他"
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
