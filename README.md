@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.5.0-display-observer
+## 当前阶段：0.6.0-hinge-observer
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -38,3 +38,9 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 4. 在外屏点“尝试在外屏直接启动本应用”，确认新页面实际运行的 Display ID；失败后复制诊断信息。
 
 注意：ActivityOptions 的外屏启动能力由设备是否支持副显示器 Activity、Display 的公开/私有属性及系统策略共同决定。测试本应用成功，不等于任意第三方应用都能被强制迁移到外屏。
+
+
+## 0.6.0 折叠姿态观测
+
+- 前台监听 Android `TYPE_HINGE_ANGLE` 传感器，显示角度与合拢/中间/平展分类；传感器不可用时明确报告。
+- 传感器仅用于观察折叠状态，不会控制物理屏幕或改变系统显示路由。
