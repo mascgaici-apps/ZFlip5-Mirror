@@ -45,6 +45,34 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         )
         appendCommand(
             out,
+            "SystemUI 外屏 HOME / Cover Service 组件（只读）",
+            "dumpsys package com.android.systemui",
+            Regex("(?i)(SubHomeActivity|SubScreenFallback|SysUICoverService|SECONDARY_HOME|BIND_COVER_SERVICE|sublauncher|CoverService|Package \\[|Activity|Service|Receiver|permission)"),
+            160
+        )
+        appendCommand(
+            out,
+            "Secondary HOME 所有候选 Activity（只读）",
+            "cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME",
+            null,
+            60
+        )
+        appendCommand(
+            out,
+            "设备折叠状态与 DeviceState（只读）",
+            "dumpsys device_state",
+            Regex("(?i)(identifier=|name=|state=|CLOSED|OPENED|TENT|HALF_OPENED|CONCURRENT|baseState|committed|supported|fold|hinge)"),
+            100
+        )
+        appendCommand(
+            out,
+            "三星 Flip 外屏电源策略（只读）",
+            "dumpsys power",
+            Regex("(?i)(SEC_FEATURE_FLIP_COVER_DISPLAY|SEC_FEATURE_FOLD_COVER_DISPLAY|mIsCoverClosed|mCoverType|mWakefulness|mWakefulnessRaw|mDisplayReady|mInteractive|mLidOpen|cover|doze|display)"),
+            120
+        )
+        appendCommand(
+            out,
             "cmd statusbar help（系统状态栏命令能力，只读）",
             "cmd statusbar help",
             null,
@@ -74,6 +102,20 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
                 20
             )
         }
+        appendCommand(
+            out,
+            "SubHomeActivity 任务可见性与生命周期（只读）",
+            "dumpsys activity activities | grep -E -C 4 'SubHomeActivity|SubScreenFallback|com.android.systemui'",
+            null,
+            120
+        )
+        appendCommand(
+            out,
+            "SurfaceFlinger 外屏物理显示与图层（只读）",
+            "dumpsys SurfaceFlinger",
+            Regex("(?i)(HWC display|physicalPort|port=|activeMode|Display [0-9]|SubHomeActivity|SubScreenFallback|SysUICoverService|powerMode)"),
+            100
+        )
         appendCommand(
             out,
             "dumpsys activity activities（任务/Activity 与 Display 关联）",
