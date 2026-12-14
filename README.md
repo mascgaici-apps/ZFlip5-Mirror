@@ -2,13 +2,15 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.6.0-hinge-observer
+## 当前阶段：0.7.0-display-route-probe
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
 - 读取当前 Activity 实际运行的 Display ID 与窗口逻辑边界。
 - 分别记录 Display 的真实显示密度与该屏幕应用资源密度，避免把物理 DPI 与应用资源 DPI 混为一谈。
-- 使用 Android ActivityOptions.setLaunchDisplayId() 尝试将本应用 Activity 直接启动到外屏。
+- 使用 ActivityManager.isActivityStartAllowedOnDisplay() 对目标 Display 做系统策略预检，再通过 ActivityOptions.setLaunchDisplayId() 请求本应用 Activity 在外屏启动。
+- 对照请求 Display ID 与新 Activity 实际运行的 Display ID，记录系统是否真正接受路由。
+- 明确区分“新 Activity 在副屏启动”与“迁移已经运行的第三方 Activity/系统窗口”；后者尚未实现，也不能由该公开 API 推导。
 - 一键复制完整诊断信息，方便真机反馈。
 - 本阶段不自动修改系统分辨率/DPI，也不宣称能够强制改变 Samsung 的内外屏物理路由。
 
@@ -44,3 +46,12 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 
 - 前台监听 Android `TYPE_HINGE_ANGLE` 传感器，显示角度与合拢/中间/平展分类；传感器不可用时明确报告。
 - 传感器仅用于观察折叠状态，不会控制物理屏幕或改变系统显示路由。
+
+
+## 0.7.0 直接显示路由预检
+
+- 对每个非默认 Display 记录本应用 Activity 启动预检结果。
+- 发起外屏启动前检查系统是否声明支持副显示器 Activity，并调用公开 API 预检当前目标 Display。
+- 只有预检允许时才提交 setLaunchDisplayId 请求；新启动的 Activity 会记录请求 ID 与实际 Display ID 是否一致。
+- 这一步只验证系统允许的 Activity 启动目标，不会迁移已经运行的第三方窗口，也不会强制点亮内屏或切换三星物理显示链路。
+- 如果预检不允许，保留拒绝原因，不尝试隐藏 API、猜测三星私有命令或修改分辨率/DPI。
