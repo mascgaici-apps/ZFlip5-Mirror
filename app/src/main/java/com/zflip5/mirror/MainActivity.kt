@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.6-device-state-task-capability-probe"
+        private const val APP_VERSION = "1.0.0-task-state-controlled-experiment"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -48,6 +48,10 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     private var shizukuBinding = false
     private var shizukuResultReceived = false
     private var latestDiagnosticText = ""
+    private var experimentResult = "尚未执行受控实验"
+    private var pendingExperimentAction: String? = null
+    private var pendingExperimentTaskId = -1
+    private var pendingExperimentDisplayId = -1
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var sensorManager: SensorManager
     private var hingeSensor: Sensor? = null
@@ -84,7 +88,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.6 · 折叠状态与任务迁移能力核验"
+            text = "1.0.0 · 任务迁移与双屏状态受控实验"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -110,8 +114,49 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 12f
             setPadding(0, dp(4), 0, dp(8))
         })
+        root.addView(TextView(this).apply {
+            text = "五项受控实验：只迁移本应用独立测试任务；双屏状态请求带自动恢复。"
+            textSize = 13f
+            setPadding(0, dp(10), 0, dp(5))
+        })
         root.addView(Button(this).apply {
-            text = "尝试在外屏直接启动本应用（路由对照）"
+            text = "1. 读取 Task / RootTask / Display 清单"
+            setOnClickListener { requestExperimentAction("inventory") }
+        })
+        root.addView(Button(this).apply {
+            text = "2. 创建独立测试任务"
+            setOnClickListener {
+                startActivity(Intent(this@MainActivity, TaskProbeActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_DOCUMENT or Intent.FLAG_ACTIVITY_MULTIPLE_TASK
+                ))
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "3. 请求并发双屏状态（30秒自动恢复）"
+            setOnClickListener { requestExperimentAction("state") }
+        })
+        root.addView(Button(this).apply {
+            text = "4. 将独立测试任务迁移到外屏"
+            setOnClickListener {
+                val task = (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).appTasks
+                    .firstOrNull { it.taskInfo.baseActivity?.className == TaskProbeActivity::class.java.name }
+                val target = findCoverDisplayTargetId()
+                if (task == null || target == null) {
+                    experimentResult = "未找到独立测试任务或外屏 Display；请先创建测试任务并刷新诊断。"
+                    refreshDiagnostics()
+                } else requestExperimentAction("move", task.taskInfo.taskId, target)
+            }
+        })
+        root.addView(Button(this).apply {
+            text = "5. 核验迁移结果 / HOME / SystemUI"
+            setOnClickListener { requestExperimentAction("inventory") }
+        })
+        root.addView(Button(this).apply {
+            text = "立即恢复 DeviceState"
+            setOnClickListener { requestExperimentAction("reset") }
+        })
+        root.addView(Button(this).apply {
+            text = "旧版外屏启动路由对照"
             setOnClickListener { launchOnCoverDisplay() }
         })
 
@@ -217,15 +262,23 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             shizukuDiagnosticResult = "已连接 Shizuku 诊断服务，正在采集只读信息……"
             refreshIfReady()
             Thread {
+                val action = pendingExperimentAction
                 val result = try {
-                    service.collectReadOnlyDiagnostics()
+                    when (action) {
+                        "inventory" -> service.collectTaskInventory()
+                        "move" -> service.moveOwnTaskToDisplay(pendingExperimentTaskId, pendingExperimentDisplayId)
+                        "state" -> service.requestConcurrentStateWithWatchdog(30)
+                        "reset" -> service.restoreDeviceState()
+                        else -> service.collectReadOnlyDiagnostics()
+                    }
                 } catch (error: Throwable) {
                     "扩展诊断失败：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
                 }
                 mainHandler.post {
                     shizukuResultReceived = true
                     shizukuBinding = false
-                    shizukuDiagnosticResult = result
+                    if (action == null) shizukuDiagnosticResult = result else experimentResult = result
+                    pendingExperimentAction = null
                     refreshIfReady()
                     runCatching { Shizuku.unbindUserService(shizukuUserServiceArgs, this, true) }
                 }
@@ -238,6 +291,33 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
                 shizukuDiagnosticResult = "Shizuku 诊断服务在返回结果前断开。"
             }
             refreshIfReady()
+        }
+    }
+
+    private fun requestExperimentAction(action: String, taskId: Int = -1, displayId: Int = -1) {
+        pendingExperimentAction = action
+        pendingExperimentTaskId = taskId
+        pendingExperimentDisplayId = displayId
+        experimentResult = "正在执行受控实验：$action"
+        refreshDiagnostics()
+        try {
+            if (!Shizuku.pingBinder()) {
+                experimentResult = "未检测到 Shizuku 服务；请启动 Shizuku 后重试。"
+                pendingExperimentAction = null
+                refreshDiagnostics()
+                return
+            }
+            if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(SHIZUKU_PERMISSION_REQUEST)
+                experimentResult = "等待 Shizuku 授权。"
+                refreshDiagnostics()
+                return
+            }
+            bindReadOnlyDiagnosticsService()
+        } catch (error: Throwable) {
+            pendingExperimentAction = null
+            experimentResult = "受控实验启动失败：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
+            refreshDiagnostics()
         }
     }
 
@@ -563,6 +643,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         out.append("=== 显示路由实验 ===\n")
         out.append(routePreflightResult).append('\n')
         out.append(routeTestResult).append('\n')
+        out.append("=== 五项受控实验结果 ===\\n").append(experimentResult).append('\\n')
         out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI；Shizuku 扩展仅执行固定只读查询。")
         out.append("\nDisplay 状态变化会自动刷新诊断。外屏启动测试先执行 ActivityManager 启动预检，再核对新 Activity 的实际 Display ID；它不迁移已经运行的第三方窗口，也不代表可强制路由整个系统界面。")
         latestDiagnosticText = out.toString()
