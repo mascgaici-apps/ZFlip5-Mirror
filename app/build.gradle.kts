@@ -36,8 +36,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.9.2-dynamic-display-discovery"
+        versionCode = 13
+        versionName = "0.9.3-shizuku-display-inventory"
     }
 
     signingConfigs {
