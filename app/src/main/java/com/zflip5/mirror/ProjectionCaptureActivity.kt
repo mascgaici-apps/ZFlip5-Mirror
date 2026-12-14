@@ -101,7 +101,11 @@ class ProjectionCaptureActivity : Activity() {
         val data = resultData ?: return
         try {
             val manager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            val active = manager.getMediaProjection(resultCode, data)
+            val active = manager.getMediaProjection(resultCode, data) ?: run {
+                status.text = "系统没有返回有效的 MediaProjection 对象。"
+                stopService(Intent(this, ProjectionForegroundService::class.java))
+                return
+            }
             projection = active
             active.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() {
