@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.8.1-shizuku-diagnostics-fix
+## 当前阶段：0.9.0-native-home-route-probe
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -15,7 +15,9 @@ Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 - 可选集成 Shizuku UserService，以 ADB shell 身份执行固定的只读系统查询，补充任务、窗口和显示信息。
 - 修复 UserService 正常返回结果后，主动解绑触发断开回调覆盖结果的问题。
 - 增加 cmd window help 与 Display 0–3 的 wm size / wm density 只读查询，区分面板模式、系统覆盖尺寸和覆盖密度。
-- 本阶段仍不自动修改系统分辨率/DPI；只有确认设备实际显示 ID、原始值、权限与安全恢复路径后，才设计自动适配.
+- 增加系统默认 HOME Activity 解析、三星 One UI Home 包信息、窗口/任务和触摸显示关联的只读采集。
+- 增加“尝试在外屏请求 One UI 原生桌面”实验：通过公开 ActivityOptions 请求系统 HOME 在外屏启动，并记录预检；必须以 Shizuku 任务/窗口诊断确认实际 Display ID，不能把请求成功当作系统桌面已迁移。
+- 本阶段不修改系统显示参数，不注入触控，不声称已实现完整 One UI 路由。
 
 ## 正式签名
 
@@ -66,5 +68,13 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 - 修正服务解绑时诊断结果被断开回调覆盖的问题。
 - 授权后通过官方 Shizuku UserService 在 shell 身份下读取 `cmd activity help`、`cmd window help`、`wm size -d` / `wm density -d`（Display 0–3，只读）、`dumpsys activity activities`、`dumpsys window displays` 和 `dumpsys display` 的有限筛选结果.
 - 仅用于确认当前固件暴露的任务/显示管理命令、任务所在 Display 与窗口焦点信息。
-- wm size 与 wm density 仅查询当前物理值/覆盖值，不传入新尺寸或新密度；不运行 task move、display move 或任何系统修改命令.
+- wm size 与 wm density 仅查询当前物理值/覆盖值，不传入新尺寸或新密度；不运行 task move、display move 或任何系统修改命令。
+
+## 0.9.0 原生 One UI HOME 路由实验
+
+- 在统一诊断中解析系统当前默认 HOME Activity，并读取三星 `com.sec.android.app.launcher` 包信息。
+- 记录 One UI Home、SystemUI 相关 Activity/窗口与 Display 归属，并补充只读 `dumpsys input` 触摸设备/显示关联信息。
+- 新增“尝试在外屏请求 One UI 原生桌面”按钮：对系统 HOME Intent 执行副显示器启动预检，再通过 `ActivityOptions.setLaunchDisplayId()` 发出一次受控请求。
+- 请求不会修改系统参数；是否成功必须以系统任务和窗口实际 Display ID 为准。预检拒绝时不发起请求。
+- 这不是强制迁移 HOME、SystemUI 或所有系统窗口的实现；用于验证三星固件是否允许公开 API 将原生 HOME 放到外屏。
 - Shizuku 未运行或未授权时，普通诊断照常工作；所有输出仍汇总到同一个“复制全部诊断信息”结果中。
