@@ -121,7 +121,7 @@ class MainActivity : Activity() {
             .append(android.os.Build.MODEL).append('\n')
         out.append("Android：").append(android.os.Build.VERSION.RELEASE)
             .append(" / API ").append(android.os.Build.VERSION.SDK_INT).append('\n')
-        out.append("应用版本：0.2.0-phase2\n")
+        out.append("应用版本：0.3.0-frame-diagnostics\n")
         out.append("显示器数量：").append(dm.displays.size).append("\n\n")
         dm.displays.forEach { display ->
             val mode = display.mode
@@ -145,7 +145,7 @@ class MainActivity : Activity() {
             .append('\n')
         out.append("监听状态：Activity 动态显示器监听已")
             .append(if (displayListenerRegistered) "启用" else "暂停").append('\n')
-        out.append("\\n--- 采集帧诊断 ---\\n")
+        out.append("\n--- 采集帧诊断 ---\\n")
         out.append("采集尺寸：").append(ProjectionService.captureWidth).append(" × ")
             .append(ProjectionService.captureHeight).append(" px\\n")
         out.append("收到帧数：").append(ProjectionService.frameCount).append('\\n')
