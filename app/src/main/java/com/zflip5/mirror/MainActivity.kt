@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.8.1-shizuku-diagnostics-fix"
+        private const val APP_VERSION = "0.9.0-native-home-route-probe"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.8.1 · 系统任务与显示链路只读诊断"
+            text = "0.9.0 · One UI 原生桌面路由实验"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -106,7 +106,11 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             setOnClickListener { copyDiagnostics() }
         })
         root.addView(Button(this).apply {
-            text = "尝试在外屏直接启动本应用"
+            text = "尝试在外屏请求 One UI 原生桌面"
+            setOnClickListener { requestNativeHomeOnCoverDisplay() }
+        })
+        root.addView(Button(this).apply {
+            text = "尝试在外屏直接启动本应用（路由对照）"
             setOnClickListener { launchOnCoverDisplay() }
         })
 
@@ -290,6 +294,68 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
 
     private fun displayManager(): DisplayManager =
         getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+
+    private fun requestNativeHomeOnCoverDisplay() {
+        val target = displayManager().displays.firstOrNull {
+            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
+        }
+        if (target == null) {
+            routePreflightResult = "One UI HOME 路由预检失败：未找到点亮中的非默认 Display。"
+            routeTestResult = "未发起原生桌面请求；请确认外屏已点亮。"
+            refreshDiagnostics()
+            Toast.makeText(this, routeTestResult, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val homeIntent = Intent(Intent.ACTION_MAIN).apply {
+            addCategory(Intent.CATEGORY_HOME)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val resolvedHome = homeIntent.resolveActivity(packageManager)
+        if (resolvedHome == null) {
+            routePreflightResult = "系统未解析到 HOME Activity；未发起请求。"
+            routeTestResult = "无法确定当前系统默认桌面。"
+            refreshDiagnostics()
+            Toast.makeText(this, routeTestResult, Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val supportsSecondaryActivities =
+            packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)
+        val allowed = try {
+            (getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager)
+                .isActivityStartAllowedOnDisplay(this, target.displayId, homeIntent)
+        } catch (error: Exception) {
+            routePreflightResult = "HOME 路由预检异常：${error.javaClass.simpleName}: ${error.message ?: "无详细信息"}"
+            routeTestResult = "未发起原生桌面请求。"
+            refreshDiagnostics()
+            return
+        }
+        routePreflightResult =
+            "原生 HOME 目标：${resolvedHome.flattenToShortString()}；目标 Display=${target.displayId}；" +
+            "副屏 Activity 特性=$supportsSecondaryActivities；系统预检允许=$allowed；" +
+            "Display flags=0x${Integer.toHexString(target.flags)}"
+
+        if (!supportsSecondaryActivities || !allowed) {
+            routeTestResult = "系统拒绝将 HOME Activity 放到 Display ${target.displayId}；未发起请求。"
+            refreshDiagnostics()
+            Toast.makeText(this, "系统预检未通过，未改变桌面位置", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        try {
+            val options = ActivityOptions.makeBasic().setLaunchDisplayId(target.displayId)
+            startActivity(homeIntent, options.toBundle())
+            routeTestResult =
+                "已向 Display ${target.displayId} 请求启动系统原生 HOME（${resolvedHome.flattenToShortString()}）。" +
+                "请求不代表系统已迁移 HOME；请刷新 Shizuku 诊断，核对 HOME Task/窗口实际 Display ID。"
+            refreshDiagnostics()
+        } catch (error: Exception) {
+            routeTestResult = "原生 HOME 外屏请求失败：${error.javaClass.simpleName}: ${error.message ?: "无详细信息"}"
+            refreshDiagnostics()
+            Toast.makeText(this, "原生桌面路由失败，原因已记录", Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun launchOnCoverDisplay() {
         val target = displayManager().displays.firstOrNull {
