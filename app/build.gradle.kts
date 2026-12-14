@@ -36,8 +36,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.8.1-shizuku-diagnostics-fix"
+        versionCode = 10
+        versionName = "0.9.0-native-home-route-probe"
     }
 
     signingConfigs {
