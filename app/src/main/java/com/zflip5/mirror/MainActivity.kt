@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.5-display-override-capability-probe"
+        private const val APP_VERSION = "0.9.6-device-state-task-capability-probe"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.5 · 外屏显示参数接口核验"
+            text = "0.9.6 · 折叠状态与任务迁移能力核验"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -106,7 +106,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             setOnClickListener { copyDiagnostics() }
         })
         root.addView(TextView(this).apply {
-            text = "原生 One UI HOME 路由在当前 One UI 7.0 实测会立即退回三星外屏桌面；本版本暂停重复启动，优先核验外屏独立参数修改能力。"
+            text = "原生 One UI HOME 路由在当前 One UI 7.0 实测会被系统退回；本版本不重复触发。新增只读核验 DeviceState 支持状态、当前折叠状态，以及 Activity Manager 的任务/显示命令能力；不会切换屏幕状态或移动任务。"
             textSize = 12f
             setPadding(0, dp(4), 0, dp(8))
         })
