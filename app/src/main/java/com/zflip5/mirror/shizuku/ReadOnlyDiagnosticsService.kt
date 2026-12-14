@@ -57,6 +57,43 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             Regex("(?i)(identifier=|name=|state=|CLOSED|OPENED|TENT|HALF_OPENED|CONCURRENT|baseState|committed|supported|fold|hinge)"),
             100
         )
+        // DeviceState shell interface: inventory and current values only.
+        // No state override is issued in this diagnostic build.
+        appendCommand(
+            out,
+            "DeviceState 支持状态清单（只读）",
+            "cmd device_state print-states",
+            null,
+            80
+        )
+        appendCommand(
+            out,
+            "DeviceState 当前覆盖状态（只读）",
+            "cmd device_state state",
+            null,
+            40
+        )
+        appendCommand(
+            out,
+            "DeviceState 当前基础状态（只读）",
+            "cmd device_state base-state",
+            null,
+            40
+        )
+        appendCommand(
+            out,
+            "DeviceState shell 命令帮助（只读）",
+            "cmd device_state help",
+            null,
+            100
+        )
+        appendCommand(
+            out,
+            "Activity Manager shell 命令帮助（任务迁移能力核验，只读）",
+            "am help",
+            Regex("(?i)(task|stack|display|move|focus|start|resize|windowing)"),
+            100
+        )
         appendCommand(
             out,
             "三星 Flip 外屏电源策略（只读）",
