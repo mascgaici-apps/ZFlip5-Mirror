@@ -1,6 +1,7 @@
 package com.zflip5.mirror
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.ActivityOptions
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -30,11 +31,12 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.6.0-hinge-observer"
+        private const val APP_VERSION = "0.7.0-display-route-probe"
     }
 
     private lateinit var diagnostics: TextView
     private var routeTestResult = "尚未执行外屏启动测试"
+    private var routePreflightResult = "尚未执行路由预检"
     private var latestDiagnosticText = ""
     private val mainHandler = Handler(Looper.getMainLooper())
     private lateinit var sensorManager: SensorManager
@@ -59,7 +61,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         if (intent.getBooleanExtra(EXTRA_ROUTE_PROBE, false)) {
             val requested = intent.getIntExtra(EXTRA_REQUESTED_DISPLAY, Display.INVALID_DISPLAY)
             val actual = currentActivityDisplayId()
-            routeTestResult = "外屏启动请求 Display $requested；本 Activity 实际运行于 Display $actual"
+            routeTestResult = "请求 Display $requested；实际运行于 Display $actual；" +
+                if (requested == actual) "系统已按请求放置本 Activity" else "系统未按请求放置本 Activity"
         }
 
         val root = LinearLayout(this).apply {
@@ -71,7 +74,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.5.0 · 系统显示路由与动态监测"
+            text = "0.7.0 · 直接显示路由能力验证"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -163,7 +166,8 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
         }
         if (target == null) {
-            routeTestResult = "没有检测到处于点亮状态的非默认 Display"
+            routePreflightResult = "未找到处于点亮状态的非默认 Display；请确认外屏已点亮。"
+            routeTestResult = "未发起启动：没有可用的点亮中副显示器"
             refreshDiagnostics()
             Toast.makeText(this, routeTestResult, Toast.LENGTH_LONG).show()
             return
@@ -174,14 +178,29 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             putExtra(EXTRA_REQUESTED_DISPLAY, target.displayId)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         }
+        val supportsSecondaryActivities =
+            packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)
+        val isPrivate = (target.flags and Display.FLAG_PRIVATE) != 0
 
         try {
+            val allowed = ActivityManager.isActivityStartAllowedOnDisplay(this, target.displayId, launchIntent)
+            routePreflightResult = "Display ${target.displayId}：允许启动=$allowed；" +
+                "副屏 Activity 特性=$supportsSecondaryActivities；私有屏幕=$isPrivate；" +
+                "状态=${displayStateName(target.state)}；flags=0x${Integer.toHexString(target.flags)}"
+            if (!supportsSecondaryActivities || !allowed) {
+                routeTestResult = "预检未通过，未提交启动请求。该结果表示系统策略不允许本次公开 API 路由。"
+                refreshDiagnostics()
+                Toast.makeText(this, "系统预检未通过，原因已记录", Toast.LENGTH_LONG).show()
+                return
+            }
+
             val options = ActivityOptions.makeBasic().setLaunchDisplayId(target.displayId)
             startActivity(launchIntent, options.toBundle())
-            routeTestResult = "已提交在 Display ${target.displayId} 启动本应用的请求；请看新页面顶部诊断中的实际 Display ID。"
+            routeTestResult = "已提交 Display ${target.displayId} 启动请求；请以新页面记录的实际 Display ID 为准。"
             refreshDiagnostics()
         } catch (error: Exception) {
-            routeTestResult = "系统拒绝在 Display ${target.displayId} 启动 Activity：${error.javaClass.simpleName}: ${error.message ?: "无详细信息"}"
+            routeTestResult = "Display ${target.displayId} 路由请求失败：${error.javaClass.simpleName}: ${error.message ?: "无详细信息"}"
+            routePreflightResult = "路由预检/启动异常：${error.javaClass.simpleName}: ${error.message ?: "无详细信息"}"
             refreshDiagnostics()
             Toast.makeText(this, "外屏启动失败，原因已记录，可复制诊断信息", Toast.LENGTH_LONG).show()
         }
@@ -215,7 +234,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         out.append("姿态判断：").append(foldPostureName(hingeAngleDegrees)).append("\n")
         out.append("说明：角度仅用于观察折叠状态，不会强制点亮内屏/外屏或改变系统显示路由。\n")
         out.append("支持在副显示器启动 Activity：").append(
-            packageManager.hasSystemFeature("android.software.activities_on_secondary_displays")
+            packageManager.hasSystemFeature(PackageManager.FEATURE_ACTIVITIES_ON_SECONDARY_DISPLAYS)
         ).append('\n')
 
         if (Build.VERSION.SDK_INT >= 30) {
@@ -251,13 +270,24 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             out.append("Flags：0x").append(Integer.toHexString(display.flags)).append('\n')
             out.append("FLAG_PRESENTATION：").append((display.flags and Display.FLAG_PRESENTATION) != 0).append('\n')
             out.append("FLAG_PRIVATE：").append((display.flags and Display.FLAG_PRIVATE) != 0).append('\n')
-            out.append("是否默认屏幕：").append(display.displayId == Display.DEFAULT_DISPLAY).append("\n\n")
+            out.append("是否默认屏幕：").append(display.displayId == Display.DEFAULT_DISPLAY).append('\n')
+            if (display.displayId != Display.DEFAULT_DISPLAY) {
+                val probeIntent = Intent(this, MainActivity::class.java)
+                val canStartHere = try {
+                    ActivityManager.isActivityStartAllowedOnDisplay(this, display.displayId, probeIntent)
+                } catch (error: Exception) {
+                    "检查异常：${error.javaClass.simpleName}"
+                }
+                out.append("本应用 Activity 启动预检：").append(canStartHere).append('\n')
+            }
+            out.append('\n')
         }
 
         out.append("=== 显示路由实验 ===\n")
+        out.append(routePreflightResult).append('\n')
         out.append(routeTestResult).append('\n')
         out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI。")
-        out.append("\nDisplay 状态变化会自动刷新诊断。外屏启动测试只验证本应用 Activity 是否能被系统放到目标 Display。")
+        out.append("\nDisplay 状态变化会自动刷新诊断。外屏启动测试先执行 ActivityManager 启动预检，再核对新 Activity 的实际 Display ID；它不迁移已经运行的第三方窗口，也不代表可强制路由整个系统界面。")
         latestDiagnosticText = out.toString()
         diagnostics.text = latestDiagnosticText
     }
