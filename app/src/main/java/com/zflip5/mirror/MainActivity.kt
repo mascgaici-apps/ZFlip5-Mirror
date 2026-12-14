@@ -643,9 +643,9 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         out.append("=== 显示路由实验 ===\n")
         out.append(routePreflightResult).append('\n')
         out.append(routeTestResult).append('\n')
-        out.append("=== 五项受控实验结果 ===\\n").append(experimentResult).append('\\n')
-        out.append("说明：本版本不启动录屏/MediaProjection，不修改系统分辨率或 DPI；Shizuku 扩展仅执行固定只读查询。")
-        out.append("\nDisplay 状态变化会自动刷新诊断。外屏启动测试先执行 ActivityManager 启动预检，再核对新 Activity 的实际 Display ID；它不迁移已经运行的第三方窗口，也不代表可强制路由整个系统界面。")
+        out.append("=== 五项受控实验结果 ===\n").append(experimentResult).append('\n')
+        out.append("说明：实验仅可操作本应用独立测试任务；DeviceState 请求带自动恢复看门狗。不修改分辨率/DPI，不录屏、不镜像、不注入触摸。")
+        out.append("\nDisplay 状态变化会自动刷新诊断。任务迁移成功不代表窗口可见或可触摸，也不代表第三方任务、One UI HOME、SystemUI、Keyguard 或 IME 已经迁移。")
         latestDiagnosticText = out.toString()
         diagnostics.text = latestDiagnosticText
     }
