@@ -2,7 +2,6 @@
     <application
         android:allowBackup="false"
         android:label="ZFlip5 Mirror"
-        android:resizeableActivity="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
             android:name=".MainActivity"
