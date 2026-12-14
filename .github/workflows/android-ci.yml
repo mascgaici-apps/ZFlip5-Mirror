@@ -81,15 +81,23 @@ jobs:
           test -s "$KEYSTORE"
           keytool -list -keystore "$KEYSTORE" -storepass "$SIGNING_STORE_PASSWORD" >/dev/null
           mapfile -t ALIASES < <(keytool -list -keystore "$KEYSTORE" -storepass "$SIGNING_STORE_PASSWORD" | awk -F, '/PrivateKeyEntry/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}')
-          if [ "${#ALIASES[@]}" -ne 1 ] || [ "${ALIASES[0]}" != "$SIGNING_KEY_ALIAS" ]; then
-            echo "::error::The organization keystore alias does not match SIGNING_KEY_ALIAS."
+          if printf '%s\n' "${ALIASES[@]}" | grep -Fxq -- "$SIGNING_KEY_ALIAS"; then
+            SELECTED_KEY_ALIAS="$SIGNING_KEY_ALIAS"
+          elif [ "${#ALIASES[@]}" -eq 1 ]; then
+            # The established keystore is authoritative when it contains exactly one
+            # private key; the final APK certificate fingerprint is verified below.
+            SELECTED_KEY_ALIAS="${ALIASES[0]}"
+            echo "::warning::Using the sole private-key alias found in the established organization keystore; the alias secret differs."
+          else
+            echo "::error::Could not select a unique private-key alias from the organization keystore."
+            echo "::error::Private-key entries detected: ${#ALIASES[@]}."
             exit 1
           fi
-          keytool -certreq -keystore "$KEYSTORE" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SIGNING_KEY_ALIAS" -keypass "$SIGNING_KEY_PASSWORD" -file "$RUNNER_TEMP/zflip5-mirror-signing-check.csr" >/dev/null
+          keytool -certreq -keystore "$KEYSTORE" -storepass "$SIGNING_STORE_PASSWORD" -alias "$SELECTED_KEY_ALIAS" -keypass "$SIGNING_KEY_PASSWORD" -file "$RUNNER_TEMP/zflip5-mirror-signing-check.csr" >/dev/null
           rm -f "$RUNNER_TEMP/zflip5-mirror-signing-check.csr"
           echo "RELEASE_KEYSTORE_PATH=$KEYSTORE" >> "$GITHUB_ENV"
           echo "RELEASE_KEYSTORE_PASSWORD=$SIGNING_STORE_PASSWORD" >> "$GITHUB_ENV"
-          echo "RELEASE_KEY_ALIAS=$SIGNING_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$SELECTED_KEY_ALIAS" >> "$GITHUB_ENV"
           echo "RELEASE_KEY_PASSWORD=$SIGNING_KEY_PASSWORD" >> "$GITHUB_ENV"
       - name: Build release APK
         run: gradle --no-daemon assembleRelease
