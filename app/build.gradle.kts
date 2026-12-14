@@ -18,16 +18,23 @@ if (releaseRequested && !releaseSigningReady) {
     )
 }
 
+dependencies {
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+}
+
 android {
     namespace = "com.zflip5.mirror"
     compileSdk = 36
+
+    buildFeatures { aidl = true }
 
     defaultConfig {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.7.0-display-route-probe"
+        versionCode = 8
+        versionName = "0.8.0-shizuku-readonly"
     }
 
     signingConfigs {
