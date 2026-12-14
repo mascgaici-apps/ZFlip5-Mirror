@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.2-dynamic-display-discovery"
+        private const val APP_VERSION = "0.9.3-shizuku-display-inventory"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.2 · 动态显示器识别与系统界面路由"
+            text = "0.9.3 · Shizuku 系统显示发现与原生路由"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -507,6 +507,11 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         out.append("Presentation 类别 Display ID：").append(presentationIds.ifBlank { "无" }).append('\n')
         out.append("DisplayManager 枚举数量：").append(dm.displays.size).append('\n')
         out.append("当前 Activity Display 是否被枚举：").append(dm.displays.any { it.displayId == currentActivityDisplayId() }).append('\n')
+        out.append("Shizuku 系统层尺寸清单：").append(
+            shellDisplaySizes().joinToString("; ") { "ID=${it.displayId}, ${it.width}x${it.height}, density=${it.density ?: "未知"}" }
+                .ifBlank { "尚未采集或无法解析（请刷新全部诊断）" }
+        ).append('\n')
+        out.append("系统层几何识别的外屏候选 ID：").append(findShellCoverDisplayId()?.toString() ?: "无").append('\n')
         out.append("动态发现的非默认候选 Display：").append(
             discoverDisplayCandidates().joinToString("; ") { d ->
                 val size = displayPixels(d)
