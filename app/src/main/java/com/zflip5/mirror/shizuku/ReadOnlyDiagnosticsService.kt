@@ -217,27 +217,27 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
     }
 
     override fun collectTaskInventory(): String {
-        return runShell("am stack list; dumpsys activity activities | grep -E -C 5 'TaskProbeActivity|com\\\\.zflip5\\\\.mirror|mResumedActivity|topResumedActivity'; dumpsys window windows | grep -E -C 3 'TaskProbeActivity|com\\\\.zflip5\\\\.mirror|mCurrentFocus|mFocusedApp'; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME", 12).take(18000)
+        return runShell("am stack list; dumpsys activity activities | grep -E -C 5 'TaskProbeActivity|com\\.zflip5\\.mirror|mResumedActivity|topResumedActivity'; dumpsys window windows | grep -E -C 3 'TaskProbeActivity|com\\.zflip5\\.mirror|mCurrentFocus|mFocusedApp'; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME", 12).take(18000)
     }
 
     override fun moveOwnTaskToDisplay(taskId: Int, displayId: Int): String {
         if (taskId <= 0 || displayId !in 1..7) return "拒绝迁移：Task/Display ID 无效。"
         val dump = runShell("dumpsys activity activities", 8)
-        if (!Regex("Task\\\\{[^\\\\n]*#" + taskId + "\\\\b").containsMatchIn(dump) || !dump.contains("TaskProbeActivity")) return "拒绝迁移：未确认本应用独立 TaskProbeActivity，未执行。"
+        if (!Regex("Task\\{[^\\n]*#" + taskId + "\\b").containsMatchIn(dump) || !dump.contains("TaskProbeActivity")) return "拒绝迁移：未确认本应用独立 TaskProbeActivity，未执行。"
         val size = runShell("cmd window size -d " + displayId, 5)
-        if (!Regex("(?i)(physical|override) size:\\\\s*[1-9][0-9]*x[1-9][0-9]*").containsMatchIn(size)) return "拒绝迁移：目标 Display 尺寸预检失败。\\n" + size
-        val line = Regex("Task\\\\{[^\\\\n]*#" + taskId + "\\\\b[^\\\\n]*").find(dump)?.value ?: ""
-        val rootId = Regex("rootTaskId=(\\\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: taskId
+        if (!Regex("(?i)(physical|override) size:\\s*[1-9][0-9]*x[1-9][0-9]*").containsMatchIn(size)) return "拒绝迁移：目标 Display 尺寸预检失败。\\n" + size
+        val line = Regex("Task\\{[^\\n]*#" + taskId + "\\b[^\\n]*").find(dump)?.value ?: ""
+        val rootId = Regex("rootTaskId=(\\d+)").find(line)?.groupValues?.get(1)?.toIntOrNull() ?: taskId
         val moved = runShell("am display move-stack " + rootId + " " + displayId, 8)
         Thread.sleep(900)
-        val after = runShell("dumpsys activity activities | grep -E -C 6 'TaskProbeActivity|com\\\\.zflip5\\\\.mirror|mResumedActivity'", 8)
+        val after = runShell("dumpsys activity activities | grep -E -C 6 'TaskProbeActivity|com\\.zflip5\\.mirror|mResumedActivity'", 8)
         return "仅操作独立测试任务。Task=" + taskId + " RootTask=" + rootId + " Display=" + displayId + "\\n命令：\\n" + moved + "\\n迁移后：\\n" + after + "\\n请在外屏确认可见性和触摸；命令成功不等于验证通过。"
     }
 
     override fun requestConcurrentStateWithWatchdog(seconds: Int): String {
         val bounded = seconds.coerceIn(15, 60)
         val states = runShell("cmd device_state print-states", 5)
-        val match = Regex("identifier=(\\\\d+), name='CONCURRENT_INNER_DEFAULT'").find(states) ?: return "未找到 CONCURRENT_INNER_DEFAULT；未修改状态。\\n" + states
+        val match = Regex("identifier=(\\d+), name='CONCURRENT_INNER_DEFAULT'").find(states) ?: return "未找到 CONCURRENT_INNER_DEFAULT；未修改状态。\\n" + states
         val stateId = match.groupValues[1].toInt()
         val watchdog = runShell("nohup sh -c 'sleep " + bounded + "; cmd device_state state reset' >/dev/null 2>&1 </dev/null & echo watchdog_scheduled", 3)
         if (!watchdog.contains("watchdog_scheduled")) return "看门狗未确认启动；未请求状态。\\n" + watchdog
