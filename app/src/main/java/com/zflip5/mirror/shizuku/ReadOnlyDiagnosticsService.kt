@@ -223,9 +223,9 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
     override fun createAndMoveProbeTask(displayId: Int): String {
         if (displayId !in 1..7) return "拒绝执行：目标外屏 Display ID 无效。"
         val size = runShell("cmd window size -d " + displayId, 5)
-        if (!Regex("(?i)(physical|override) size:\\s*[1-9][0-9]*x[1-9][0-9]*").containsMatchIn(size)) return "目标外屏尺寸预检失败；未启动测试任务。\\n" + size
+        if (!Regex("(?i)(physical|override) size:\\s*[1-9][0-9]*x[1-9][0-9]*").containsMatchIn(size)) return "目标外屏尺寸预检失败；未启动测试任务。\n" + size
         val launch = runShell("am start --display 0 -n com.zflip5.mirror/.TaskProbeActivity --activity-new-task --activity-multiple-task", 8)
-        if (launch.contains("Error:", true) || launch.contains("Exception", true)) return "测试窗口未能在默认显示器创建；没有执行迁移。\\n启动结果：\\n" + launch
+        if (launch.contains("Error:", true) || launch.contains("Exception", true)) return "测试窗口未能在默认显示器创建；没有执行迁移。\n启动结果：\n" + launch
         Thread.sleep(1200)
         fun probeBlock(): Pair<String, Int>? {
             val dump = runShell("dumpsys activity activities", 10)
@@ -239,8 +239,8 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             val rootId = Regex("RootTask id=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return null
             return block to rootId
         }
-        val before = probeBlock() ?: return "已发起测试窗口创建，但系统任务清单未找到 TaskProbeActivity；未执行迁移。\\n启动结果：\\n" + launch
-        val taskId = Regex("Task\\{[^\\n]*#(\\d+)").find(before.first)?.groupValues?.get(1) ?: "未知"
+        val before = probeBlock() ?: return "已发起测试窗口创建，但系统任务清单未找到 TaskProbeActivity；未执行迁移。\n启动结果：\n" + launch
+        val taskId = Regex("Task\\{[^\n]*#(\\d+)").find(before.first)?.groupValues?.get(1) ?: "未知"
         val beforeDisplay = Regex("displayId=(\\d+)").find(before.first)?.groupValues?.get(1) ?: "未知"
         val move = runShell("am display move-stack " + before.second + " " + displayId, 8)
         val snapshots = ArrayList<String>()
@@ -264,12 +264,12 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             afterVisible != "true" -> "结果：任务归属已指向外屏，但窗口不可见；不算显示成功。"
             else -> "结果：任务归属在外屏且系统报告 visible=true；仍需用户确认画面和触摸，不等于输入已验证。"
         }
-        return "自动测试流程完成（仅操作 PhoneBridge TaskProbeActivity）。\\n" +
-            "启动命令结果：\\n" + launch + "\\n" +
-            "迁移前：Task=" + taskId + " RootTask=" + before.second + " Display=" + beforeDisplay + "\\n" +
-            "迁移命令：\\n" + move + "\\n" +
-            "迁移后：Display=" + afterDisplay + " visible=" + afterVisible + "\\n" +
-            snapshots.joinToString("\\n") + "\\n" + verdict + "\\n窗口焦点核验：\\n" + window
+        return "自动测试流程完成（仅操作 PhoneBridge TaskProbeActivity）。\n" +
+            "启动命令结果：\n" + launch + "\n" +
+            "迁移前：Task=" + taskId + " RootTask=" + before.second + " Display=" + beforeDisplay + "\n" +
+            "迁移命令：\n" + move + "\n" +
+            "迁移后：Display=" + afterDisplay + " visible=" + afterVisible + "\n" +
+            snapshots.joinToString("\n") + "\n" + verdict + "\n窗口焦点核验：\n" + window
     }
     override fun moveOwnTaskToDisplay(taskId: Int, displayId: Int): String {
         if (taskId <= 0 || displayId !in 1..7) return "拒绝迁移：Task/Display ID 无效。"
