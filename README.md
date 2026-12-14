@@ -2,11 +2,12 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.4.0-display-routing
+## 当前阶段：0.5.0-display-observer
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
 - 读取当前 Activity 实际运行的 Display ID 与窗口逻辑边界。
+- 分别记录 Display 的真实显示密度与该屏幕应用资源密度，避免把物理 DPI 与应用资源 DPI 混为一谈。
 - 使用 Android ActivityOptions.setLaunchDisplayId() 尝试将本应用 Activity 直接启动到外屏。
 - 一键复制完整诊断信息，方便真机反馈。
 - 本阶段不自动修改系统分辨率/DPI，也不宣称能够强制改变 Samsung 的内外屏物理路由。
