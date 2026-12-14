@@ -6,6 +6,8 @@ import android.content.Intent
 import android.hardware.display.DisplayManager
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.TypedValue
 import android.widget.Button
 import android.widget.LinearLayout
@@ -16,6 +18,13 @@ class MainActivity : Activity() {
     private lateinit var diagnostics: TextView
     private val projectionRequest = 4101
     private var displayListenerRegistered = false
+    private val refreshHandler = Handler(Looper.getMainLooper())
+    private val refreshTask = object : Runnable {
+        override fun run() {
+            if (::diagnostics.isInitialized && displayListenerRegistered) refreshDiagnostics()
+            refreshHandler.postDelayed(this, 1000L)
+        }
+    }
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = refreshDiagnostics()
         override fun onDisplayChanged(displayId: Int) = refreshDiagnostics()
@@ -71,9 +80,12 @@ class MainActivity : Activity() {
             displayListenerRegistered = true
         }
         refreshDiagnostics()
+        refreshHandler.removeCallbacks(refreshTask)
+        refreshHandler.post(refreshTask)
     }
 
     override fun onPause() {
+        refreshHandler.removeCallbacks(refreshTask)
         if (displayListenerRegistered) {
             val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
             dm.unregisterDisplayListener(displayListener)
@@ -133,7 +145,16 @@ class MainActivity : Activity() {
             .append('\n')
         out.append("监听状态：Activity 动态显示器监听已")
             .append(if (displayListenerRegistered) "启用" else "暂停").append('\n')
-        out.append("说明：显示器角色按运行时枚举，不硬编码外屏 Display ID。")
+        out.append("\\n--- 采集帧诊断 ---\\n")
+        out.append("采集尺寸：").append(ProjectionService.captureWidth).append(" × ")
+            .append(ProjectionService.captureHeight).append(" px\\n")
+        out.append("收到帧数：").append(ProjectionService.frameCount).append('\\n')
+        out.append("连续近黑帧数：").append(ProjectionService.darkFrameCount).append('\\n')
+        out.append("最近帧平均亮度：").append(if (ProjectionService.lastFrameMeanLuma < 0) "暂无" else String.format("%.1f / 255", ProjectionService.lastFrameMeanLuma)).append('\\n')
+        out.append("最近帧近黑像素比例：").append(if (ProjectionService.lastFrameDarkPercent < 0) "暂无" else String.format("%.1f%%", ProjectionService.lastFrameDarkPercent)).append('\\n')
+        out.append("最近帧时间：").append(if (ProjectionService.lastFrameTimeMs == 0L) "暂无" else (System.currentTimeMillis() - ProjectionService.lastFrameTimeMs).toString() + " ms 前").append('\\n')
+        out.append("Presentation 目标 Display：").append(ProjectionService.presentationDisplay).append('\\n')
+        out.append("说明：亮度/黑像素为采集帧抽样统计；近黑不等于一定是内屏未点亮。")
         diagnostics.text = out.toString()
     }
 
