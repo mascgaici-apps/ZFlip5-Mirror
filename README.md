@@ -14,7 +14,7 @@ Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 - 一键复制完整诊断信息，方便真机反馈。
 - 可选集成 Shizuku UserService，以 ADB shell 身份执行固定的只读系统查询，补充任务、窗口和显示信息。
 - 修复 UserService 正常返回结果后，主动解绑触发断开回调覆盖结果的问题。
-- 增加 cmd window help 与 Display 0–3 的 wm size / wm density 只读查询，区分面板模式、系统覆盖尺寸和覆盖密度。
+- 增加 cmd window help 与 Display 0–7 的 wm size / wm density 只读查询，区分面板模式、系统覆盖尺寸和覆盖密度。
 - 增加系统默认 HOME Activity 解析、三星 One UI Home 包信息、窗口/任务和触摸显示关联的只读采集。
 - 增加“尝试在外屏请求 One UI 原生桌面”实验：通过公开 ActivityOptions 请求系统 HOME 在外屏启动，并记录预检；必须以 Shizuku 任务/窗口诊断确认实际 Display ID，不能把请求成功当作系统桌面已迁移。
 - 增加 Android Secondary HOME 解析、SystemUI 包信息、状态栏服务和 WindowManager per-display system-decoration 只读诊断。
