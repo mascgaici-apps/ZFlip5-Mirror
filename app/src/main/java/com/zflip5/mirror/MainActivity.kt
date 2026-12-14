@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.0-native-home-route-probe"
+        private const val APP_VERSION = "0.9.1-system-ui-decoration-probe"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.0 · One UI 原生桌面路由实验"
+            text = "0.9.1 · One UI 系统界面路由诊断"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
