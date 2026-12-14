@@ -26,8 +26,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.4.0-display-routing"
+        versionCode = 5
+        versionName = "0.5.0-display-observer"
     }
 
     signingConfigs {
