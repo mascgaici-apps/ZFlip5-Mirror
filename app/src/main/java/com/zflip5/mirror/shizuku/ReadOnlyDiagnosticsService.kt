@@ -38,13 +38,6 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         )
         appendCommand(
             out,
-            "Android SystemUI 包信息（只读）",
-            "dumpsys package com.android.systemui",
-            Regex("(?i)(Package \\[|Activity|Service|Receiver|android.intent.action|android.intent.category|exported=|enabled=|permission|statusbar|notification|keyguard)"),
-            100
-        )
-        appendCommand(
-            out,
             "SystemUI 外屏 HOME / Cover Service 组件（只读）",
             "dumpsys package com.android.systemui",
             Regex("(?i)(SubHomeActivity|SubScreenFallback|SysUICoverService|SECONDARY_HOME|BIND_COVER_SERVICE|sublauncher|CoverService|Package \\[|Activity|Service|Receiver|permission)"),
