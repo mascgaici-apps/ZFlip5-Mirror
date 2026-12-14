@@ -172,9 +172,8 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             100
         )
         // Physical display IDs are 64-bit HWC identifiers, not DisplayManager's small integer IDs.
-        // AOSP Android 15/16 also contains SurfaceFlinger transaction 1044 for physical display mirroring.
-        // Probe it only with an invalid operation code (99): the AOSP implementation returns BAD_VALUE
-        // without creating or removing any mirror. This does not alter display state.
+        // Only collect inventory here. Do not call the undocumented 1044 transaction until the
+        // firmware-specific physical IDs and transaction behavior have been reviewed.
         appendCommand(
             out,
             "SurfaceFlinger 物理显示唯一 ID（镜像源/目标识别，只读）",
@@ -184,8 +183,15 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         )
         appendCommand(
             out,
-            "SurfaceFlinger 1044 镜像事务安全探测（无效操作码，不改变显示）",
-            "service call SurfaceFlinger 1044 i64 99",
+            "SurfaceFlinger 命令帮助（只读，检查固件公开的诊断选项）",
+            "dumpsys SurfaceFlinger --help",
+            Regex("(?i)(display|help|usage|dump|error|unknown)"),
+            60
+        )
+        appendCommand(
+            out,
+            "Android 构建指纹与版本（只读）",
+            "getprop ro.build.fingerprint; getprop ro.build.version.release; getprop ro.build.version.sdk; getprop ro.product.model",
             null,
             20
         )
