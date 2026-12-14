@@ -36,8 +36,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.9.4-subhome-system-state-probe"
+        versionCode = 15
+        versionName = "0.9.5-display-override-capability-probe"
     }
 
     signingConfigs {
