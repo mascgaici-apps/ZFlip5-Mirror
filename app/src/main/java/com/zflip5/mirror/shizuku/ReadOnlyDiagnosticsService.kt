@@ -17,6 +17,30 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         appendCommand(out, "cmd activity help", "cmd activity help", null, 120)
         appendCommand(
             out,
+            "cmd window help（显示尺寸/密度命令能力）",
+            "cmd window help",
+            Regex("(?i)(size|density|reset|scaling|display_id|display id)"),
+            40
+        )
+        // Fixed read-only queries; no size or density values are ever supplied.
+        for (displayId in 0..3) {
+            appendCommand(
+                out,
+                "wm size -d $displayId（只读查询）",
+                "wm size -d $displayId",
+                Regex("(?i)(physical size|override size|error|exception)"),
+                20
+            )
+            appendCommand(
+                out,
+                "wm density -d $displayId（只读查询）",
+                "wm density -d $displayId",
+                Regex("(?i)(physical density|override density|error|exception)"),
+                20
+            )
+        }
+        appendCommand(
+            out,
             "dumpsys activity activities（任务/Activity 与 Display 关联）",
             "dumpsys activity activities",
             Regex("(?i)(mResumedActivity|topResumedActivity|Task\\{|displayId|mDisplayId|mTaskId|mRootTaskId|Display #)"),
