@@ -58,7 +58,7 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             40
         )
         // Fixed read-only queries; no size or density values are ever supplied.
-        for (displayId in 0..3) {
+        for (displayId in 0..7) {
             appendCommand(
                 out,
                 "wm size -d $displayId（只读查询）",
