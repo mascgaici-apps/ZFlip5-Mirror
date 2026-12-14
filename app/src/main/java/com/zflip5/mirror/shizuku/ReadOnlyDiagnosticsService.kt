@@ -228,7 +228,7 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         if (launch.contains("Error:", true) || launch.contains("Exception", true)) return "测试窗口未能在默认显示器创建；没有执行迁移。\n启动结果：\n" + launch
         Thread.sleep(1200)
         fun probeBlock(): Pair<String, Int>? {
-            val dump = runShell("dumpsys activity activities", 10)
+            val dump = runShell("dumpsys activity activities | grep -m 1 -E -B 10 -A 14 TaskProbeActivity", 8)
             val at = dump.lastIndexOf("TaskProbeActivity")
             if (at < 0) return null
             val rootStart = dump.lastIndexOf("RootTask id=", at)
