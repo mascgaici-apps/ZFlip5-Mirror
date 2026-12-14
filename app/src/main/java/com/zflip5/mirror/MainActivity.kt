@@ -337,6 +337,45 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             .firstOrNull { isCoverLikeDisplay(it) || it.displayId == currentId }
     }
 
+    private data class ShellDisplaySize(val displayId: Int, val width: Int, val height: Int, val density: Int?)
+
+    private fun shellDisplaySizes(): List<ShellDisplaySize> {
+        val raw = shizukuDiagnosticResult
+        if (!raw.contains("Shizuku UserService UID:")) return emptyList()
+        val sizes = LinkedHashMap<Int, Pair<Int, Int>>()
+        val densities = LinkedHashMap<Int, Int>()
+        val sizePattern = Regex("=== wm size -d (\\d+)（只读查询） ===(.*?)(?=\\n=== |$)", setOf(RegexOption.DOT_MATCHES_ALL))
+        sizePattern.findAll(raw).forEach { match ->
+            val id = match.groupValues[1].toIntOrNull() ?: return@forEach
+            val body = match.groupValues[2]
+            val value = Regex("(?:Override|Physical) size:\\s*(\\d+)x(\\d+)", RegexOption.IGNORE_CASE).find(body) ?: return@forEach
+            val width = value.groupValues[1].toIntOrNull() ?: return@forEach
+            val height = value.groupValues[2].toIntOrNull() ?: return@forEach
+            if (width > 0 && height > 0) sizes[id] = width to height
+        }
+        val densityPattern = Regex("=== wm density -d (\\d+)（只读查询） ===(.*?)(?=\\n=== |$)", setOf(RegexOption.DOT_MATCHES_ALL))
+        densityPattern.findAll(raw).forEach { match ->
+            val id = match.groupValues[1].toIntOrNull() ?: return@forEach
+            val body = match.groupValues[2]
+            val value = Regex("(?:Override|Physical) density:\\s*(\\d+)", RegexOption.IGNORE_CASE).find(body)
+            value?.groupValues?.get(1)?.toIntOrNull()?.let { densities[id] = it }
+        }
+        return sizes.map { (id, size) -> ShellDisplaySize(id, size.first, size.second, densities[id]) }
+    }
+
+    private fun findShellCoverDisplayId(): Int? {
+        val inventory = shellDisplaySizes()
+        val primary = inventory.firstOrNull { it.displayId == Display.DEFAULT_DISPLAY } ?: return null
+        val primaryArea = primary.width.toLong() * primary.height.toLong()
+        return inventory.filter { it.displayId != Display.DEFAULT_DISPLAY }
+            .filter { item ->
+                val aspect = minOf(item.width, item.height).toFloat() / maxOf(item.width, item.height).toFloat()
+                val area = item.width.toLong() * item.height.toLong()
+                aspect >= 0.62f && area < primaryArea * 0.72
+            }
+            .sortedByDescending { if (it.displayId == currentActivityDisplayId()) 1000 else 0 }
+            .firstOrNull()?.displayId
+    }
     private fun requestNativeHomeOnCoverDisplay() {
         val target = findCoverDisplayCandidate()
         if (target == null) {
