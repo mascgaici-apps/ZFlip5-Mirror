@@ -220,6 +220,57 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         return runShell("am stack list; dumpsys activity activities | grep -E -C 5 'TaskProbeActivity|com\\.zflip5\\.mirror|mResumedActivity|topResumedActivity'; dumpsys window windows | grep -E -C 3 'TaskProbeActivity|com\\.zflip5\\.mirror|mCurrentFocus|mFocusedApp'; cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.SECONDARY_HOME", 12).take(18000)
     }
 
+    override fun createAndMoveProbeTask(displayId: Int): String {
+        if (displayId !in 1..7) return "拒绝执行：目标外屏 Display ID 无效。"
+        val size = runShell("cmd window size -d " + displayId, 5)
+        if (!Regex("(?i)(physical|override) size:\\s*[1-9][0-9]*x[1-9][0-9]*").containsMatchIn(size)) return "目标外屏尺寸预检失败；未启动测试任务。\\n" + size
+        val launch = runShell("am start --display 0 -n com.zflip5.mirror/.TaskProbeActivity --activity-new-task --activity-multiple-task", 8)
+        if (launch.contains("Error:", true) || launch.contains("Exception", true)) return "测试窗口未能在默认显示器创建；没有执行迁移。\\n启动结果：\\n" + launch
+        Thread.sleep(1200)
+        fun probeBlock(): Pair<String, Int>? {
+            val dump = runShell("dumpsys activity activities", 10)
+            val at = dump.lastIndexOf("TaskProbeActivity")
+            if (at < 0) return null
+            val rootStart = dump.lastIndexOf("RootTask id=", at)
+            if (rootStart < 0) return null
+            val nextRoot = dump.indexOf("RootTask id=", at).let { if (it < 0) dump.length else it }
+            val block = dump.substring(rootStart, nextRoot)
+            if (!block.contains("com.zflip5.mirror")) return null
+            val rootId = Regex("RootTask id=(\\d+)").find(block)?.groupValues?.get(1)?.toIntOrNull() ?: return null
+            return block to rootId
+        }
+        val before = probeBlock() ?: return "已发起测试窗口创建，但系统任务清单未找到 TaskProbeActivity；未执行迁移。\\n启动结果：\\n" + launch
+        val taskId = Regex("Task\\{[^\\n]*#(\\d+)").find(before.first)?.groupValues?.get(1) ?: "未知"
+        val beforeDisplay = Regex("displayId=(\\d+)").find(before.first)?.groupValues?.get(1) ?: "未知"
+        val move = runShell("am display move-stack " + before.second + " " + displayId, 8)
+        val snapshots = ArrayList<String>()
+        repeat(3) { index ->
+            Thread.sleep(900)
+            val state = probeBlock()
+            if (state == null) snapshots.add("检查" + (index + 1) + "：任务已从活动清单消失")
+            else {
+                val displayNow = Regex("displayId=(\\d+)").find(state.first)?.groupValues?.get(1) ?: "未知"
+                val visible = Regex("visible=(true|false)").find(state.first)?.groupValues?.get(1) ?: "未知"
+                snapshots.add("检查" + (index + 1) + "：RootTask=" + state.second + " Display=" + displayNow + " visible=" + visible)
+            }
+        }
+        val after = probeBlock()
+        val afterDisplay = after?.let { Regex("displayId=(\\d+)").find(it.first)?.groupValues?.get(1) } ?: "任务未找到"
+        val afterVisible = after?.let { Regex("visible=(true|false)").find(it.first)?.groupValues?.get(1) } ?: "未知"
+        val window = runShell("dumpsys window windows | grep -E -C 2 TaskProbeActivity", 6).take(5000)
+        val verdict = when {
+            after == null -> "结果：测试任务在迁移后消失，可能被系统结束或任务清单未能追踪。"
+            afterDisplay != displayId.toString() -> "结果：任务没有留在目标外屏；系统未接受迁移或随后重新接管。"
+            afterVisible != "true" -> "结果：任务归属已指向外屏，但窗口不可见；不算显示成功。"
+            else -> "结果：任务归属在外屏且系统报告 visible=true；仍需用户确认画面和触摸，不等于输入已验证。"
+        }
+        return "自动测试流程完成（仅操作 PhoneBridge TaskProbeActivity）。\\n" +
+            "启动命令结果：\\n" + launch + "\\n" +
+            "迁移前：Task=" + taskId + " RootTask=" + before.second + " Display=" + beforeDisplay + "\\n" +
+            "迁移命令：\\n" + move + "\\n" +
+            "迁移后：Display=" + afterDisplay + " visible=" + afterVisible + "\\n" +
+            snapshots.joinToString("\\n") + "\\n" + verdict + "\\n窗口焦点核验：\\n" + window
+    }
     override fun moveOwnTaskToDisplay(taskId: Int, displayId: Int): String {
         if (taskId <= 0 || displayId !in 1..7) return "拒绝迁移：Task/Display ID 无效。"
         val dump = runShell("dumpsys activity activities | grep -E -B 3 -A 6 TaskProbeActivity", 8)
@@ -259,7 +310,7 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
                 return "命令超时：" + command + "\n" + partial
             }
             val output = process.inputStream.bufferedReader().use { it.readText() }
-            "exit=" + process.exitValue() + "\\n" + output
+            "exit=" + process.exitValue() + "\n" + output
         } catch (error: Throwable) {
             process?.destroyForcibly()
             "命令异常：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
