@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.1-system-ui-decoration-probe"
+        private const val APP_VERSION = "0.9.2-dynamic-display-discovery"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.1 · One UI 系统界面路由诊断"
+            text = "0.9.2 · 动态显示器识别与系统界面路由"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
@@ -295,13 +295,53 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     private fun displayManager(): DisplayManager =
         getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
+    private fun discoverDisplayCandidates(): List<Display> {
+        val found = LinkedHashMap<Int, Display>()
+        displayManager().displays.forEach { found[it.displayId] = it }
+        // Samsung may omit a secondary display from enumeration while this Activity is already attached to it.
+        if (Build.VERSION.SDK_INT >= 30) display?.let { found[it.displayId] = it }
+        return found.values.filter { it.displayId != Display.DEFAULT_DISPLAY }
+    }
+
+    private fun displayPixels(display: Display): Pair<Int, Int> {
+        val metrics = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION")
+        display.getRealMetrics(metrics)
+        val mode = display.mode
+        return (if (metrics.widthPixels > 0) metrics.widthPixels else mode.physicalWidth) to
+            (if (metrics.heightPixels > 0) metrics.heightPixels else mode.physicalHeight)
+    }
+
+    private fun isCoverLikeDisplay(display: Display): Boolean {
+        val (width, height) = displayPixels(display)
+        if (width <= 0 || height <= 0) return false
+        val aspect = minOf(width, height).toFloat() / maxOf(width, height).toFloat()
+        val area = width.toLong() * height.toLong()
+        val primary = displayManager().getDisplay(Display.DEFAULT_DISPLAY)
+        val primarySize = primary?.let { displayPixels(it) } ?: (0 to 0)
+        val primaryArea = primarySize.first.toLong() * primarySize.second.toLong()
+        return aspect >= 0.62f && (primaryArea == 0L || area < primaryArea * 0.72)
+    }
+
+    private fun findCoverDisplayCandidate(): Display? {
+        val currentId = currentActivityDisplayId()
+        return discoverDisplayCandidates()
+            .filter { displayPixels(it).first > 0 && displayPixels(it).second > 0 }
+            .sortedByDescending { candidate ->
+                val (width, height) = displayPixels(candidate)
+                val aspect = minOf(width, height).toFloat() / maxOf(width, height).toFloat()
+                (if (candidate.displayId == currentId) 1000f else 0f) +
+                    (if (isCoverLikeDisplay(candidate)) 200f else 0f) +
+                    aspect * 100f + (if (candidate.state == Display.STATE_ON) 10f else 0f)
+            }
+            .firstOrNull { isCoverLikeDisplay(it) || it.displayId == currentId }
+    }
+
     private fun requestNativeHomeOnCoverDisplay() {
-        val target = displayManager().displays.firstOrNull {
-            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
-        }
+        val target = findCoverDisplayCandidate()
         if (target == null) {
-            routePreflightResult = "One UI HOME 路由预检失败：未找到点亮中的非默认 Display。"
-            routeTestResult = "未发起原生桌面请求；请确认外屏已点亮。"
+            routePreflightResult = "动态显示识别未找到可信的非默认候选屏幕。"
+            routeTestResult = "未能确认外屏。可先在外屏打开本应用再刷新；不会把 Display 编号当作固定内外屏标识。"
             refreshDiagnostics()
             Toast.makeText(this, routeTestResult, Toast.LENGTH_LONG).show()
             return
@@ -358,12 +398,10 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     }
 
     private fun launchOnCoverDisplay() {
-        val target = displayManager().displays.firstOrNull {
-            it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
-        }
+        val target = findCoverDisplayCandidate()
         if (target == null) {
-            routePreflightResult = "未找到处于点亮状态的非默认 Display；请确认外屏已点亮。"
-            routeTestResult = "未发起启动：没有可用的点亮中副显示器"
+            routePreflightResult = "动态显示识别未找到可信的非默认候选屏幕。"
+            routeTestResult = "未发起启动：没有可确认的外屏候选；不再仅依据 STATE_ON 判断。"
             refreshDiagnostics()
             Toast.makeText(this, routeTestResult, Toast.LENGTH_LONG).show()
             return
@@ -442,7 +480,14 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
         val presentationIds = dm.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)
             .joinToString(", ") { it.displayId.toString() }
         out.append("Presentation 类别 Display ID：").append(presentationIds.ifBlank { "无" }).append('\n')
-        out.append("检测到的 Display 数量：").append(dm.displays.size).append("\n\n")
+        out.append("DisplayManager 枚举数量：").append(dm.displays.size).append('\n')
+        out.append("当前 Activity Display 是否被枚举：").append(dm.displays.any { it.displayId == currentActivityDisplayId() }).append('\n')
+        out.append("动态发现的非默认候选 Display：").append(
+            discoverDisplayCandidates().joinToString("; ") { d ->
+                val size = displayPixels(d)
+                "ID=${d.displayId}, ${size.first}x${size.second}, state=${displayStateName(d.state)}, coverLike=${isCoverLikeDisplay(d)}"
+            }.ifBlank { "无" }
+        ).append("\n\n")
 
         dm.displays.forEach { display ->
             val realMetrics = android.util.DisplayMetrics()
