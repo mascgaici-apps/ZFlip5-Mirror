@@ -78,7 +78,32 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             Regex("(?i)(size|density|reset|scaling|display_id|display id)"),
             40
         )
-        // Fixed read-only queries; no size or density values are ever supplied.
+        appendCommand(
+            out,
+            "wm help（检查 wm 命令是否支持显示器选择器，只读）",
+            "wm help",
+            Regex("(?i)(size|density|DISPLAY_ID|display_id|scaling)"),
+            60
+        )
+        // Query the modern WindowManager shell interface separately from the legacy wm client.
+        // Some Android builds accept -d for queries but route writes to the default display.
+        for (displayId in 0..7) {
+            appendCommand(
+                out,
+                "cmd window size -d $displayId（现代接口只读查询）",
+                "cmd window size -d $displayId",
+                Regex("(?i)(physical size|override size|error|exception|usage)"),
+                20
+            )
+            appendCommand(
+                out,
+                "cmd window density -d $displayId（现代接口只读查询）",
+                "cmd window density -d $displayId",
+                Regex("(?i)(physical density|override density|error|exception|usage)"),
+                20
+            )
+        }
+        // Legacy wm client queries retained for comparison; no size or density values are supplied.
         for (displayId in 0..7) {
             appendCommand(
                 out,
