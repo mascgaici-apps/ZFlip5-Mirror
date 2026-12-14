@@ -2,7 +2,7 @@
 
 Galaxy Z Flip5 的系统显示路由与外屏独立参数实验项目。
 
-## 当前阶段：0.9.2-dynamic-display-discovery
+## 当前阶段：0.9.3-shizuku-display-inventory
 
 - 不再使用 MediaProjection 作为主要显示路径。
 - 枚举 Android Display，读取显示 ID、名称、状态、尺寸、DPI、刷新率、旋转与 flags。
@@ -74,9 +74,9 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 
 ## 0.9.0 原生 One UI HOME 路由实验
 
-（0.9.2 在此基础上增加系统装饰与 SystemUI 诊断。）
+（0.9.3 在此基础上增加系统装饰与 SystemUI 诊断。）
 
-## 0.9.2 One UI 系统界面路由诊断
+## 0.9.3 One UI 系统界面路由诊断
 
 - 在统一诊断中解析系统当前默认 HOME Activity，并读取三星 `com.sec.android.app.launcher` 包信息。
 - 记录 One UI Home、SystemUI 相关 Activity/窗口与 Display 归属，并补充只读 `dumpsys input` 触摸设备/显示关联信息。
@@ -85,3 +85,12 @@ JDK 17、Gradle 8.11.1、Android Gradle Plugin 8.10.1、compileSdk 36。
 - 这不是强制迁移 HOME、SystemUI 或所有系统窗口的实现；用于验证三星固件是否允许公开 API 将原生 HOME 放到外屏。
 - Shizuku 未运行或未授权时，普通诊断照常工作；所有输出仍汇总到同一个“复制全部诊断信息”结果中。
 - 额外读取系统 SECONDARY_HOME 解析结果、com.android.systemui 包组件、dumpsys window policy、dumpsys statusbar 和 cmd statusbar help，用于区分桌面 HOME、SystemUI 状态栏/通知面板与显示器系统装饰支持。
+
+
+### 0.9.3 — Shizuku-assisted dynamic display discovery
+
+- Extends fixed read-only `wm size` / `wm density` inventory probes to display IDs 0–7.
+- Parses the system-level display geometry returned by the Shizuku UserService and correlates it with public `DisplayManager` candidates.
+- Allows route preflight to use a system-discovered display ID even when the app framework does not enumerate a `Display` object; ActivityManager policy preflight remains mandatory.
+- Reports system-layer dimensions and the geometry-derived cover-display candidate in the unified diagnostics view.
+- Still read-only: no display size/density changes, display power changes, task migration, screen capture, or input injection.
