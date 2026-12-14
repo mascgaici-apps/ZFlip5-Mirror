@@ -222,7 +222,7 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
 
     override fun moveOwnTaskToDisplay(taskId: Int, displayId: Int): String {
         if (taskId <= 0 || displayId !in 1..7) return "拒绝迁移：Task/Display ID 无效。"
-        val dump = runShell("dumpsys activity activities", 8)
+        val dump = runShell("dumpsys activity activities | grep -E -B 3 -A 6 TaskProbeActivity", 8)
         if (!Regex("Task\\{[^\\n]*#" + taskId + "\\b").containsMatchIn(dump) || !dump.contains("TaskProbeActivity")) return "拒绝迁移：未确认本应用独立 TaskProbeActivity，未执行。"
         val size = runShell("cmd window size -d " + displayId, 5)
         if (!Regex("(?i)(physical|override) size:\\s*[1-9][0-9]*x[1-9][0-9]*").containsMatchIn(size)) return "拒绝迁移：目标 Display 尺寸预检失败。\\n" + size
@@ -252,9 +252,14 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
         var process: Process? = null
         return try {
             process = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start()
+            val completed = process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+            if (!completed) {
+                process.destroyForcibly()
+                val partial = runCatching { process.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+                return "命令超时：" + command + "\n" + partial
+            }
             val output = process.inputStream.bufferedReader().use { it.readText() }
-            if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) { process.destroyForcibly(); "命令超时：" + command }
-            else "exit=" + process.exitValue() + "\\n" + output
+            "exit=" + process.exitValue() + "\\n" + output
         } catch (error: Throwable) {
             process?.destroyForcibly()
             "命令异常：" + error.javaClass.simpleName + ": " + (error.message ?: "无详细信息")
