@@ -161,7 +161,7 @@ class MainActivity : Activity() {
             out.append("旋转：").append(display.rotation).append('\n')
             out.append("Display 类型：").append(display.type).append('\n')
             out.append("Flags：0x").append(Integer.toHexString(display.flags)).append('\n')
-            out.append("FLAG_PRESENTATION：").append(display.flags and Display.FLAG_PRESENTATION != 0).append('\n')
+            out.append("FLAG_PRESENTATION：").append((display.flags and Display.FLAG_PRESENTATION) != 0).append('\n')
             out.append("是否默认屏幕：").append(display.displayId == Display.DEFAULT_DISPLAY).append("\n\n")
         }
 
