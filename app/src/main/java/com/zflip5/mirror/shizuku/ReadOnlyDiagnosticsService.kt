@@ -141,7 +141,7 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             out,
             "dumpsys display（系统显示设备状态）",
             "dumpsys display",
-            Regex("(?i)(DisplayDeviceInfo|mDisplayInfo|mDisplayId|mState|mFlags|mName|mDisplayAddress|logicalDisplay)"),
+            Regex("(?i)(DisplayDeviceInfo|mDisplayInfo|mDisplayId|mState|mFlags|mName|mDisplayAddress|logicalDisplay|mDisplayState|mScreenState|mActualState|mPendingState|mDisplayPolicy|mIsEnabled|mHasContent|DOZE|powerMode)"),
             100
         )
         appendCommand(
@@ -151,7 +151,7 @@ class ReadOnlyDiagnosticsService : IReadOnlyDiagnostics.Stub() {
             Regex("(?i)(Display Id|displayId|Viewport|Touch|Device:\\s|Surface|orientation|logicalFrame|physicalFrame)"),
             100
         )
-        return out.toString().take(30000)
+        return out.toString().take(48000)
     }
 
     private fun appendCommand(
