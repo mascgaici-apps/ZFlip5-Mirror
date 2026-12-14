@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "1.3.0-surfaceflinger-mirror-probe"
+        private const val APP_VERSION = "1.3.1-readonly-display-inventory"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -88,7 +88,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "1.3.0 · SurfaceFlinger 物理显示镜像能力探测"
+            text = "1.3.1 · 物理显示只读清单与镜像准备"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
