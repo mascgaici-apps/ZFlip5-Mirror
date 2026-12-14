@@ -19,12 +19,13 @@ import android.media.ImageReader
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.View
 import android.view.WindowManager
-import android.widget.TextView
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicLong
 
@@ -42,8 +43,18 @@ class ProjectionService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var imageReader: ImageReader? = null
     private var presentation: MirrorPresentation? = null
+    private var presentationDisplayId: Int? = null
+    private var displayListenerRegistered = false
+    private var stopping = false
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val frames = AtomicLong(0)
     @Volatile private var latestBitmap: Bitmap? = null
+
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = refreshCoverPresentation()
+        override fun onDisplayChanged(displayId: Int) = refreshCoverPresentation()
+        override fun onDisplayRemoved(displayId: Int) = refreshCoverPresentation()
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -54,6 +65,7 @@ class ProjectionService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        stopping = false
         startForeground(NOTIFICATION_ID, buildNotification("正在初始化屏幕采集"))
         val resultCode = intent?.getIntExtra(EXTRA_RESULT_CODE, 0) ?: 0
         val data = intent?.readIntent(EXTRA_RESULT_DATA)
@@ -83,9 +95,8 @@ class ProjectionService : Service() {
                 try {
                     val bitmap = imageToBitmap(image)
                     if (bitmap != null) {
-                        val old = latestBitmap
+                        // Do not recycle the previous frame here: the presentation may still be drawing it.
                         latestBitmap = bitmap
-                        if (old != null && old !== bitmap && !old.isRecycled) old.recycle()
                         val count = frames.incrementAndGet()
                         presentation?.updateFrame(bitmap, count, width, height)
                     }
@@ -93,18 +104,21 @@ class ProjectionService : Service() {
                 } finally {
                     image.close()
                 }
-            }, android.os.Handler(mainLooper))
+            }, mainHandler)
 
             projection?.registerCallback(object : MediaProjection.Callback() {
                 override fun onStop() { stopCapture() }
-            }, android.os.Handler(mainLooper))
+            }, mainHandler)
 
             virtualDisplay = projection?.createVirtualDisplay(
                 "ZFlip5Mirror-Capture", width, height, density,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                imageReader?.surface, null, null
+                imageReader?.surface, null, mainHandler
             )
-            openCoverPresentation()
+            val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            dm.registerDisplayListener(displayListener, mainHandler)
+            displayListenerRegistered = true
+            refreshCoverPresentation()
             isRunning = true
             updateNotification("屏幕采集中，来源尺寸 " + width + "×" + height)
         } catch (error: Exception) {
@@ -113,20 +127,34 @@ class ProjectionService : Service() {
         }
     }
 
-    private fun openCoverPresentation() {
+    private fun refreshCoverPresentation() {
         val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
         val target = dm.displays.firstOrNull {
             it.displayId != Display.DEFAULT_DISPLAY && it.state == Display.STATE_ON
         }
-        if (target != null) {
-            try {
-                presentation = MirrorPresentation(this, target).also { it.show() }
-            } catch (_: Exception) {
-                presentation = null
-            }
-        } else {
-            updateNotification("未发现可用副显示器；采集服务仍在运行")
+        if (target == null) {
+            dismissPresentation()
+            updateNotification("未发现可用副显示器；等待显示器状态变化")
+            return
         }
+        if (presentation != null && presentationDisplayId == target.displayId) return
+
+        dismissPresentation()
+        try {
+            presentation = MirrorPresentation(this, target).also { it.show() }
+            presentationDisplayId = target.displayId
+            latestBitmap?.let { presentation?.updateFrame(it, frames.get(), it.width, it.height) }
+            updateNotification("已连接副显示器 Display " + target.displayId)
+        } catch (_: Exception) {
+            dismissPresentation()
+            updateNotification("副显示器窗口创建失败；等待状态变化")
+        }
+    }
+
+    private fun dismissPresentation() {
+        try { presentation?.dismiss() } catch (_: Exception) {}
+        presentation = null
+        presentationDisplayId = null
     }
 
     private fun imageToBitmap(image: Image): Bitmap? {
@@ -166,16 +194,23 @@ class ProjectionService : Service() {
     }
 
     private fun stopCapture() {
+        if (stopping) return
+        stopping = true
         isRunning = false
-        try { presentation?.dismiss() } catch (_: Exception) {}
-        presentation = null
+        val dm = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+        if (displayListenerRegistered) {
+            try { dm.unregisterDisplayListener(displayListener) } catch (_: Exception) {}
+            displayListenerRegistered = false
+        }
+        dismissPresentation()
         try { virtualDisplay?.release() } catch (_: Exception) {}
         virtualDisplay = null
+        try { imageReader?.setOnImageAvailableListener(null, null) } catch (_: Exception) {}
         try { imageReader?.close() } catch (_: Exception) {}
         imageReader = null
-        try { projection?.stop() } catch (_: Exception) {}
+        val activeProjection = projection
         projection = null
-        latestBitmap?.let { if (!it.isRecycled) it.recycle() }
+        try { activeProjection?.stop() } catch (_: Exception) {}
         latestBitmap = null
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE)
         else @Suppress("DEPRECATION") stopForeground(true)
@@ -183,7 +218,7 @@ class ProjectionService : Service() {
     }
 
     override fun onDestroy() {
-        if (isRunning || projection != null) stopCapture()
+        if (isRunning || projection != null || displayListenerRegistered) stopCapture()
         super.onDestroy()
     }
 
