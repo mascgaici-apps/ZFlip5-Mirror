@@ -37,7 +37,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
     companion object {
         private const val EXTRA_ROUTE_PROBE = "route_probe"
         private const val EXTRA_REQUESTED_DISPLAY = "requested_display"
-        private const val APP_VERSION = "0.9.3-shizuku-display-inventory"
+        private const val APP_VERSION = "0.9.4-subhome-system-state-probe"
         private const val SHIZUKU_PERMISSION_REQUEST = 8108
     }
 
@@ -84,7 +84,7 @@ class MainActivity : Activity(), DisplayManager.DisplayListener, SensorEventList
             textSize = 25f
         })
         root.addView(TextView(this).apply {
-            text = "0.9.3 · Shizuku 系统显示发现与原生路由"
+            text = "0.9.4 · 三星原生外屏 HOME / 电源策略诊断"
             textSize = 14f
             setPadding(0, dp(5), 0, dp(12))
         })
