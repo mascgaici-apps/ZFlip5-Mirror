@@ -5,7 +5,6 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.hardware.display.DisplayManager
 import android.os.Build
-import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -54,7 +53,7 @@ class CoverTouchForwarderService : AccessibilityService() {
 
     override fun onMotionEvent(event: MotionEvent) {
         if (Build.VERSION.SDK_INT < 34) return
-        if (event.source and InputDevice.SOURCE_TOUCHSCREEN != InputDevice.SOURCE_TOUCHSCREEN) return
+        if ((event.source and InputDevice.SOURCE_TOUCHSCREEN) != InputDevice.SOURCE_TOUCHSCREEN) return
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> beginGesture(event)
