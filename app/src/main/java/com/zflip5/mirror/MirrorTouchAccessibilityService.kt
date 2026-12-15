@@ -30,6 +30,16 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
+    @Volatile var gestureStatusListener: ((String) -> Unit)? = null
+    @Volatile private var lastGestureStatus: String = "尚未收到手势回调"
+
+    fun getGestureStatus(): String = lastGestureStatus
+
+    internal fun reportGestureStatus(message: String) {
+        lastGestureStatus = message
+        gestureStatusListener?.invoke(message)
+    }
+
     fun forwardTouch(action: Int, x: Float, y: Float): Boolean =
         LiveTouch.forward(this, action, x, y)
 
@@ -116,6 +126,7 @@ private object LiveTouch {
         val accepted = service.dispatchGesture(builder.build(), object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
                 busy = false
+                service.reportGestureStatus("系统回调：当前手势片段完成（不代表目标应用已执行操作）")
                 if (willContinue) next(service) else stroke = null
             }
 
@@ -123,6 +134,7 @@ private object LiveTouch {
                 busy = false
                 stroke = null
                 isUp = false
+                service.reportGestureStatus("系统回调：dispatchGesture 被取消；可能是显示焦点/手势冲突或系统策略拒绝")
             }
         }, null)
         if (!accepted) {
