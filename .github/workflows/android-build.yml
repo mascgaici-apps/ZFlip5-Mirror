@@ -131,7 +131,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.19-touch-rotation-fix-signed-update-v59
+          name: ZFlip5-Mirror-1.5.20-input-viewport-rotation-signed-update-v60
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
