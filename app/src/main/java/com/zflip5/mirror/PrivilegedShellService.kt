@@ -35,5 +35,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             command == "cmd device_state state reset" ||
             command == "dumpsys display" ||
             command == "dumpsys window displays" ||
+            command == "dumpsys SurfaceFlinger --display-id" ||
+            command == "dumpsys input" ||
             command == "id"
 }
