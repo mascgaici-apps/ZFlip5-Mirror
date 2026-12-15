@@ -1,5 +1,5 @@
 name: Android signed build
-# Build MediaProjection mirror with corrected TextureView touch dispatch.
+# Restore SurfaceControl mirroring and wire live Shizuku MotionEvent injection.
 
 on:
   push:
@@ -125,14 +125,13 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
           grep -q "MirrorTouchAccessibilityService" "$RUNNER_TEMP/manifest.txt"
-          grep -q "MirrorProjectionService" "$RUNNER_TEMP/manifest.txt"
-          grep -q "FOREGROUND_SERVICE_MEDIA_PROJECTION" "$RUNNER_TEMP/manifest.txt"
-          echo "Verified accessibility input and MediaProjection foreground services in final APK manifest."
+          ! grep -q "MirrorProjectionService" "$RUNNER_TEMP/manifest.txt"
+          echo "Verified SurfaceControl mirror and accessibility service manifest; MediaProjection removed."
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.16-touch-dispatch-fix-signed-update-v56
+          name: ZFlip5-Mirror-1.5.17-surfacecontrol-live-input-signed-update-v57
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
