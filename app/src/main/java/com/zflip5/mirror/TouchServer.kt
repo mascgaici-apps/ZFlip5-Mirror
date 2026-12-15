@@ -8,11 +8,12 @@ import android.view.InputEvent
 import android.view.MotionEvent
 
 /**
- * Dedicated Shizuku-shell process. It receives live touch samples from the cover display
- * and injects real MotionEvents into the inner logical display using InputManagerGlobal.
+ * Dedicated Shizuku-shell process. It acknowledges each event only after Android's
+ * input dispatcher has decided whether the event can be injected.
  */
 object TouchServer {
     private const val TAG = "ZFlip5MirrorInput"
+    private const val INJECT_WAIT_FOR_RESULT = 1
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -41,13 +42,23 @@ object TouchServer {
         while (true) {
             val line = input.readLine() ?: break
             val parts = line.trim().split(' ')
-            if (parts.size != 3) continue
-            val kind = parts[0].singleOrNull() ?: continue
+            if (parts.size != 3) {
+                acknowledge(false, "malformed_line")
+                continue
+            }
+            val kind = parts[0].singleOrNull()
             val finger = parts[2].split(':')
-            if (finger.size != 3) continue
-            val pointerId = finger[0].toIntOrNull() ?: continue
-            val x = finger[1].toFloatOrNull() ?: continue
-            val y = finger[2].toFloatOrNull() ?: continue
+            if (kind !in listOf('D', 'M', 'U', 'C') || finger.size != 3) {
+                acknowledge(false, "malformed_touch")
+                continue
+            }
+            val pointerId = finger[0].toIntOrNull()
+            val x = finger[1].toFloatOrNull()
+            val y = finger[2].toFloatOrNull()
+            if (pointerId == null || x == null || y == null) {
+                acknowledge(false, "invalid_coordinates")
+                continue
+            }
 
             val action = when (kind) {
                 'D' -> MotionEvent.ACTION_DOWN
@@ -69,7 +80,7 @@ object TouchServer {
                 MotionEvent.PointerCoords().apply {
                     this.x = x
                     this.y = y
-                    pressure = 1f
+                    pressure = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) 0f else 1f
                     size = 1f
                 }
             )
@@ -79,13 +90,24 @@ object TouchServer {
             )
             try {
                 setDisplayId.invoke(event, displayId)
-                val accepted = inject.invoke(inputManager, event, 0) as? Boolean ?: false
-                if (!accepted) Log.e(TAG, "InputManager rejected action=$action display=$displayId x=$x y=$y")
+                // Mode 1 = WAIT_FOR_RESULT. Mode 0 always assumes success and cannot diagnose routing.
+                val accepted = inject.invoke(inputManager, event, INJECT_WAIT_FOR_RESULT) as? Boolean ?: false
+                acknowledge(accepted, "action=$action display=$displayId x=$x y=$y")
+                if (!accepted) Log.e(TAG, "Input dispatcher rejected action=$action display=$displayId x=$x y=$y")
             } catch (t: Throwable) {
-                Log.e(TAG, "MotionEvent injection failed action=$action display=$displayId", t)
+                val cause = t.cause ?: t
+                val detail = "${cause.javaClass.simpleName}:${cause.message ?: "no_message"}"
+                acknowledge(false, detail)
+                Log.e(TAG, "MotionEvent injection failed action=$action display=$displayId", cause)
             } finally {
                 event.recycle()
             }
         }
+    }
+
+    private fun acknowledge(accepted: Boolean, detail: String) {
+        val safe = detail.replace('|', '/').replace('\n', ' ').take(180)
+        println("ACK|${if (accepted) 1 else 0}|$safe")
+        System.out.flush()
     }
 }
