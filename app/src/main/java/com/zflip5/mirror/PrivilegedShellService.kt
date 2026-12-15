@@ -63,7 +63,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         )
         try { Thread.sleep(650L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
 
-        val touch = "系统 input -d 0 手势回放通道就绪"
+        val touch = startTouchServer()
         val launch = runCommand("/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
             "-a", ACTION_SHOW, "-n", COVER_COMPONENT)
         val focus = runCommand("/system/bin/dumpsys", "window", "displays")
@@ -293,6 +293,22 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             lastTouchResult = "实时输入进程异常：${t.javaClass.simpleName}: ${t.message}"
             false
         }
+    }
+
+    override fun sendTouchEvent(action: Int, x: Float, y: Float): Boolean = synchronized(touchLock) {
+        val kind = when (action) {
+            android.view.MotionEvent.ACTION_DOWN -> 'D'
+            android.view.MotionEvent.ACTION_MOVE -> 'M'
+            android.view.MotionEvent.ACTION_UP -> 'U'
+            android.view.MotionEvent.ACTION_CANCEL -> 'C'
+            else -> return@synchronized false
+        }
+        if (kind == 'D' && !ensureTouchServerLocked()) return@synchronized false
+        if (touchWriter == null || touchProcess?.isAlive != true) {
+            lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
+            return@synchronized false
+        }
+        writeTouchLocked(kind, x, y)
     }
 
     private fun writeTouchLocked(kind: Char, x: Float, y: Float): Boolean {
