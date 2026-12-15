@@ -65,7 +65,7 @@ data class SupportedDeviceState(val id: Int, val name: String, val raw: String) 
 
     companion object {
         fun parse(output: String): List<SupportedDeviceState> {
-            val pattern = Regex("""DeviceState\\{identifier=(\\d+),\\s*name='([^']+)'[^}]*}""")
+            val pattern = Regex("""DeviceState\{identifier=(\d+),\s*name='([^']+)'[^}]*}""")
             return pattern.findAll(output).mapNotNull { match ->
                 val id = match.groupValues[1].toIntOrNull() ?: return@mapNotNull null
                 SupportedDeviceState(id, match.groupValues[2], match.value)
