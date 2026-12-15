@@ -119,7 +119,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.1-touch-forwarding-signed-update-v41
+          name: ZFlip5-Mirror-1.5.2-native-touch-input-signed-update-v42
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
