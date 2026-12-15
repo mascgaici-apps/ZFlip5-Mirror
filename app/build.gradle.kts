@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 33
-        versionName = "1.4.3-safe-touch-routing"
+        versionCode = 34
+        versionName = "1.4.4-per-display-touch-controller"
     }
 
     buildFeatures {
