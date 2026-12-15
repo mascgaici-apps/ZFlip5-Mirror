@@ -106,7 +106,7 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         mainHandler.removeCallbacks(bindTimeout)
-        if (isFinishing && binding.get()) {
+        if (isFinishing && (binding.get() || shell != null)) {
             runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
             binding.set(false)
         }
