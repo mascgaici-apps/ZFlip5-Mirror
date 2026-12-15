@@ -26,14 +26,14 @@
 6. 自动化生命周期：进入/退出、崩溃恢复、重启后的恢复提示、权限状态和日志。
 7. 设备兼容与签名发布：先在 F731N 实机验证，再适配 F7310；正式 APK 必须沿用用户提供的既有签名材料，材料不可访问时先说明，不擅自换签。
 
-## 当前实现状态（1.3.0 / versionCode 20）
+## 当前实现状态（1.3.1 / versionCode 21）
 
 - 已接入 Shizuku API 13.1.5 和 Provider。
 - 已建立 AIDL + Shizuku UserService 特权执行通道。
 - 服务端只允许只读命令：wm size -d ID、wm density -d ID、cmd device_state print-state、cmd device_state print-states、id。
 - 已增加显示参数快照本地持久化，并生成恢复命令预览；读取失败时禁止生成可能误清除用户设置的重置命令。
 - 已增加应用图标。
-- 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。\n- 尚未完成 Android 构建与真机验证；三星固件上的真实双屏点亮结果仍需设备运行验证。
+- 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。\n- 切换后自动采集 DisplayManager、dumpsys display、WindowManager displays 信息，用于确认内屏显示管线是否保持活动、窗口是否仍绑定正确 Display。\n- 尚未完成 Android 构建与真机验证；三星固件上的真实双屏点亮结果仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
 
