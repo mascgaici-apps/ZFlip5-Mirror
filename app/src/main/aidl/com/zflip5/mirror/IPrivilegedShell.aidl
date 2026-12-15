@@ -5,6 +5,7 @@ import android.view.SurfaceControl;
 interface IPrivilegedShell {
     String execute(String command);
     int getUid();
+    String getTouchStatus();
     String startInnerMirror();
     String restoreDeviceState();
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight);
