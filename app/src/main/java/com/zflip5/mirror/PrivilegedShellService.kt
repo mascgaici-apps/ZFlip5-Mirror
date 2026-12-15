@@ -381,7 +381,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         if (kind == 'D' && !ensureTouchServerLocked()) return@synchronized false
         if (kind == 'D') activeGestureMode = if (diagnosticModeArmed) 2 else 0
         coverEventCount.incrementAndGet()
-        touchMappingInfo = "rotation=" + rotation + " physical=" + physicalWidth + "x" + physicalHeight + " logical=" + logicalWidth + "x" + logicalHeight
+        touchMappingInfo = "viewportOrientation=" + rotation + " viewport=" + physicalWidth + "x" + physicalHeight + " touchTarget=" + logicalWidth + "x" + logicalHeight
         lastCoverEvent = "kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
         if (touchWriter == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
