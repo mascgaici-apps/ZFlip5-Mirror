@@ -15,14 +15,25 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             val child = ProcessBuilder("sh", "-c", command)
                 .redirectErrorStream(true)
                 .start()
+            // Drain output concurrently: dumpsys can fill the pipe buffer before the process exits.
+            val output = StringBuilder()
+            val reader = Thread {
+                runCatching {
+                    child.inputStream.bufferedReader().use { output.append(it.readText()) }
+                }
+            }.apply {
+                isDaemon = true
+                start()
+            }
             if (!child.waitFor(10, TimeUnit.SECONDS)) {
                 child.destroyForcibly()
-                return "exit=124\n命令超时：$command"
+                reader.join(500)
+                return "exit=124\\n命令超时：$command\\n$output"
             }
-            val output = child.inputStream.bufferedReader().use { it.readText() }.trim()
-            "exit=${child.exitValue()}\n$output"
+            reader.join(1500)
+            "exit=${child.exitValue()}\\n${output.toString().trim()}"
         } catch (t: Throwable) {
-            "exit=125\n执行失败：${t.javaClass.simpleName}: ${t.message}"
+            "exit=125\\n执行失败：${t.javaClass.simpleName}: ${t.message}"
         }
     }
 
