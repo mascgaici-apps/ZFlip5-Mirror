@@ -390,7 +390,7 @@ class MainActivity : Activity() {
                             val command = "service call SurfaceFlinger 1044 i64 0 i64 $source i64 $target"
                             val result = shell.execute(command)
                             // Persist a mirror target only when the request was accepted by the shell.
-                            val mirrorRequestAccepted = result.startsWith("exit=0\\n") &&
+                            val mirrorRequestAccepted = result.startsWith("exit=0\n") &&
                                 !result.contains("SecurityException", true)
                             val mirrorPrefs = getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
                             if (mirrorRequestAccepted) {
