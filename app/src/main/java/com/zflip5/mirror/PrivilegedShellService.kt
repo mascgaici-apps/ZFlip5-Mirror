@@ -106,14 +106,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             }
         }
 
-    /**
-     * Forward a complete cover-screen gesture through Android's native
-     * shell input command. This avoids hidden IInputManager reflection, which
-     * can silently fail on Samsung/Android builds even when Shizuku is granted.
-     *
-     * The gesture is replayed on Display 0 when the finger is lifted. A tap
-     * becomes "input tap"; drags, scrolling and long-presses become "input swipe".
-     */
+    /** Forward live cover coordinates as MotionEvents and wait for the input dispatcher result. */
     override fun injectCoverTouch(
         action: Int, x: Float, y: Float, downTime: Long, eventTime: Long,
         hostWidth: Int, hostHeight: Int
@@ -187,6 +180,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0"
             val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(false).start()
             val reader = process.inputStream.bufferedReader()
+            Thread {
+                try { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { Log.w("ZFlip5MirrorInput", it) } } }
+                catch (_: Throwable) { }
+            }.apply { isDaemon = true; name = "mirror-touch-stderr"; start() }
             val ready = reader.readLine()
             if (ready != "ready") {
                 val detail = ready ?: "进程提前退出"
@@ -197,10 +194,6 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             touchAcknowledgements.clear()
             touchProcess = process
             touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
-            Thread {
-                try { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { Log.w("ZFlip5MirrorInput", it) } } }
-                catch (_: Throwable) { }
-            }.apply { isDaemon = true; name = "mirror-touch-stderr"; start() }
             Thread {
                 try { reader.useLines { lines -> lines.forEach { touchAcknowledgements.offer(it) } } }
                 catch (_: Throwable) { }
