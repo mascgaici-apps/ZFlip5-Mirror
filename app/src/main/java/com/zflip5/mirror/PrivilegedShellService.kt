@@ -39,14 +39,30 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val state = runCommand("/system/bin/cmd", "device_state", "state", "4")
         deviceStateOverridden = state.startsWith("exit=0")
         val enable = runCommand("/system/bin/cmd", "display", "enable-display", COVER_DISPLAY_ID)
+        try { Thread.sleep(900L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+
+        // A mirrored SurfaceControl layer does not itself create an input-focused app window
+        // on the source display. OpenCover's working folded-mirror flow first establishes a
+        // foreground Home task on Display 0 while device state 4 keeps both displays active.
+        val innerHome = runCommand(
+            "/system/bin/am", "start", "--display", SOURCE_DISPLAY_ID.toString(),
+            "-a", "android.intent.action.MAIN", "-c", "android.intent.category.HOME"
+        )
         try { Thread.sleep(650L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+
         val touch = startTouchServer()
         val launch = runCommand("/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
             "-a", ACTION_SHOW, "-n", COVER_COMPONENT)
+        val focus = runCommand("/system/bin/dumpsys", "window", "displays")
+            .lineSequence()
+            .filter { it.contains("mCurrentFocus") || it.contains("mFocusedApp") || it.contains("Display #0") }
+            .take(8).joinToString(" | ").take(500)
         return buildString {
             appendLine("正在请求内屏画面投射到外屏。")
-            appendLine("内屏活动状态：${summarize(state)}")
+            appendLine("双屏设备状态：${summarize(state)}")
             appendLine("外屏显示器启用：${summarize(enable)}")
+            appendLine("内屏前台窗口初始化：${summarize(innerHome)}")
+            appendLine("Display 0 焦点：${focus.ifBlank { "系统未提供焦点摘要" }}")
             appendLine("实时触摸通道：${summarize(touch)}")
             append("外屏镜像窗口：${summarize(launch)}")
         }
@@ -212,9 +228,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             writer.write("$kind 0 0:$x:$y")
             writer.newLine()
             writer.flush()
-            val acknowledgement = touchAcknowledgements.poll(900, TimeUnit.MILLISECONDS)
+            // WAIT_FOR_FINISHED can legitimately wait while the foreground app consumes
+            // ACTION_DOWN/ACTION_UP. The system injection timeout is longer than the
+            // short MOVE acknowledgement window.
+            val waitMs = if (kind == 'D' || kind == 'U') 5_500L else 900L
+            val acknowledgement = touchAcknowledgements.poll(waitMs, TimeUnit.MILLISECONDS)
             if (acknowledgement == null) {
-                lastTouchResult = "系统触摸确认超时（事件 $kind，Display 0）；输入进程已重置"
+                lastTouchResult = "系统触摸确认超时（事件 $kind，等待 ${waitMs}ms，Display 0）；输入进程已重置"
                 stopTouchServerLocked()
                 return false
             }
