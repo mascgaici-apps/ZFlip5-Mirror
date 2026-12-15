@@ -7,6 +7,14 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <activity
+            android:name=".CoverMirrorActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:taskAffinity="com.zflip5.mirror.cover"
+            android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout" />
+        <activity
             android:name=".MainActivity"
             android:configChanges="screenSize|smallestScreenSize|orientation|screenLayout"
             android:exported="true">
