@@ -51,6 +51,9 @@ class CoverTouchForwarderService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        // A service/process restart must never silently resume remote touch injection.
+        getSharedPreferences("cover_touch", MODE_PRIVATE)
+            .edit().putBoolean("forwarding_active", false).apply()
         if (Build.VERSION.SDK_INT < 33) return
 
         runCatching {
@@ -81,7 +84,7 @@ class CoverTouchForwarderService : AccessibilityService() {
         if (Build.VERSION.SDK_INT < 33) return
         val displays = displayManager.displays
         if (displays.size < 2) {
-            unregisterController()
+            disableForwardingAndUnregister()
             return
         }
 
@@ -95,15 +98,15 @@ class CoverTouchForwarderService : AccessibilityService() {
         }.sortedByDescending { it.second }
 
         val inner = measured.firstOrNull() ?: run {
-            unregisterController()
+            disableForwardingAndUnregister()
             return
         }
         val cover = measured.lastOrNull() ?: run {
-            unregisterController()
+            disableForwardingAndUnregister()
             return
         }
         if (inner.first.first == cover.first.first) {
-            unregisterController()
+            disableForwardingAndUnregister()
             return
         }
 
@@ -141,7 +144,7 @@ class CoverTouchForwarderService : AccessibilityService() {
         // If Samsung reports different rotations, fail closed rather than dispatching
         // touches to a potentially wrong location until an explicit rotation transform exists.
         if (coverRotation != innerRotation) {
-            unregisterController()
+            disableForwardingAndUnregister()
             return
         }
 
@@ -172,6 +175,12 @@ class CoverTouchForwarderService : AccessibilityService() {
         }.onFailure {
             unregisterController()
         }
+    }
+
+    private fun disableForwardingAndUnregister() {
+        getSharedPreferences("cover_touch", MODE_PRIVATE)
+            .edit().putBoolean("forwarding_active", false).apply()
+        unregisterController()
     }
 
     private fun unregisterController() {
