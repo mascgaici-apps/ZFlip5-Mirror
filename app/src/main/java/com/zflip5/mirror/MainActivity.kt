@@ -9,6 +9,8 @@ import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.IBinder
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -28,22 +30,50 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private var shell: IPrivilegedShell? = null
     private val started = AtomicBoolean(false)
+    private val binding = AtomicBoolean(false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val bindTimeout = Runnable {
+        if (binding.compareAndSet(true, false) && shell == null) {
+            showStatus("Shizuku 已授权，但显示控制服务在 15 秒内没有启动。请确认 Shizuku 服务正在运行；本次没有修改屏幕状态。")
+        }
+    }
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
             .daemon(false)
             .tag("zflip5-mirror-shell-v1")
-            .version(3)
+            .processNameSuffix("display_control")
+            .version(4)
     }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
-            shell = IPrivilegedShell.Stub.asInterface(service)
+            mainHandler.removeCallbacks(bindTimeout)
+            binding.set(false)
+            if (!service.isBinderAlive || !service.pingBinder()) {
+                shell = null
+                showStatus("Shizuku 已返回服务连接，但 Binder 已失效；没有执行显示控制命令。")
+                return
+            }
+            val remote = IPrivilegedShell.Stub.asInterface(service)
+            shell = remote
+            val uid = runCatching { remote.getUid() }.getOrElse {
+                shell = null
+                showStatus("显示控制服务已连接，但无法验证服务身份：${it.javaClass.simpleName}: ${it.message}")
+                return
+            }
+            if (uid != 2000 && uid != 0) {
+                shell = null
+                showStatus("显示控制服务身份异常（UID=$uid），已停止操作以保护系统。需要 Shizuku ADB Shell 或 Root 后端。")
+                return
+            }
             startDisplayFlow()
         }
         override fun onServiceDisconnected(name: ComponentName) {
+            mainHandler.removeCallbacks(bindTimeout)
+            binding.set(false)
             shell = null
-            showStatus("Shizuku 连接已断开。请重新打开 Shizuku 后返回本应用。")
+            showStatus("Shizuku 显示控制服务连接已断开。没有继续发送显示或触控命令。")
             started.set(false)
         }
     }
@@ -75,6 +105,11 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
+        mainHandler.removeCallbacks(bindTimeout)
+        if (isFinishing && binding.get()) {
+            runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+            binding.set(false)
+        }
         super.onDestroy()
     }
 
@@ -105,8 +140,21 @@ class MainActivity : Activity() {
             return
         }
         showStatus("授权已具备，正在连接系统显示控制通道……")
-        runCatching { Shizuku.bindUserService(userServiceArgs, connection) }
-            .onFailure { showStatus("连接系统显示控制通道失败：${it.javaClass.simpleName}: ${it.message}") }
+        if (!binding.compareAndSet(false, true)) return
+        try {
+            Shizuku.bindUserService(userServiceArgs, connection)
+            mainHandler.removeCallbacks(bindTimeout)
+            mainHandler.postDelayed(bindTimeout, 15_000L)
+        } catch (t: Throwable) {
+            binding.set(false)
+            mainHandler.removeCallbacks(bindTimeout)
+            val detail = when (t) {
+                is NullPointerException -> "Shizuku 参数不完整：${t.message ?: "空参数"}"
+                is SecurityException -> "Shizuku 拒绝启动服务：${t.message ?: "权限不足"}"
+                else -> "${t.javaClass.simpleName}: ${t.message ?: "无详细信息"}"
+            }
+            showStatus("连接显示控制通道失败：$detail\n\n本次没有启动触控拦截，也没有继续执行显示修改。")
+        }
     }
 
     private fun startDisplayFlow() {
