@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
  * Shizuku UserService. Uses WindowManager's display mirror API to mirror
  * logical display 0 into the cover Activity's SurfaceView on display 1.
  */
-class PrivilegedShellService : IPrivilegedShell.Stub() {
+class PrivilegedShellService : IPrivilegedShell.Stub {
     private var appContext: Context? = null
     private val mirrorLock = Any()
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
