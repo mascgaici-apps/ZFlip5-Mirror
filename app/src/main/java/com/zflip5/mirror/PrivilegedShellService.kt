@@ -3,9 +3,11 @@ package com.zflip5.mirror
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Process
+import android.util.Log
 import android.view.SurfaceControl
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 
 /**
@@ -20,6 +22,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var coverPointerActive = false
     private var touchProcess: java.lang.Process? = null
     private var touchWriter: BufferedWriter? = null
+    private val touchAcknowledgements = LinkedBlockingQueue<String>()
     @Volatile private var lastTouchResult = "尚未转发触摸"
     @Volatile private var deviceStateOverridden = false
 
@@ -27,6 +30,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     constructor(context: Context) : super() { appContext = context.applicationContext }
 
     override fun getUid(): Int = Process.myUid()
+
+    override fun getTouchStatus(): String = lastTouchResult
 
     override fun startInnerMirror(): String {
         // Keep the inner logical display active while folded; input is injected by a
@@ -130,6 +135,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val px = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
         val py = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
 
+        var accepted = true
         when (action) {
             android.view.MotionEvent.ACTION_DOWN -> {
                 if (rawX < 0f || rawY < 0f || rawX >= sourceWidth || rawY >= sourceHeight) {
@@ -138,24 +144,26 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 }
                 if (!ensureTouchServerLocked()) return@synchronized false
                 coverPointerActive = writeTouchLocked('D', px, py)
+                accepted = coverPointerActive
             }
             android.view.MotionEvent.ACTION_MOVE -> {
                 if (!coverPointerActive) return@synchronized false
                 if (!ensureTouchServerLocked()) return@synchronized false
-                if (!writeTouchLocked('M', px, py)) coverPointerActive = false
+                accepted = writeTouchLocked('M', px, py)
+                if (!accepted) coverPointerActive = false
             }
             android.view.MotionEvent.ACTION_UP -> {
                 if (!coverPointerActive) return@synchronized false
-                writeTouchLocked('U', px, py)
+                accepted = writeTouchLocked('U', px, py)
                 coverPointerActive = false
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
-                if (coverPointerActive) writeTouchLocked('C', px, py)
+                if (coverPointerActive) accepted = writeTouchLocked('C', px, py)
                 coverPointerActive = false
             }
             else -> return@synchronized false
         }
-        true
+        accepted
     }
 
     /**
@@ -164,7 +172,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
      * them through InputManagerGlobal with an explicit target display ID.
      */
     private fun startTouchServer(): String = synchronized(touchLock) {
-        if (ensureTouchServerLocked()) "实时输入进程已就绪（Display 0）" else lastTouchResult
+        if (ensureTouchServerLocked()) "实时输入进程已启动；触摸事件将逐条等待系统确认（Display 0）" else lastTouchResult
     }
 
     private fun ensureTouchServerLocked(): Boolean {
@@ -177,7 +185,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         return try {
             val quotedApk = "'" + apk.replace("'", "'\\''") + "'"
             val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0"
-            val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start()
+            val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(false).start()
             val reader = process.inputStream.bufferedReader()
             val ready = reader.readLine()
             if (ready != "ready") {
@@ -186,9 +194,18 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 lastTouchResult = "实时输入进程启动失败：${detail.take(180)}"
                 return false
             }
+            touchAcknowledgements.clear()
             touchProcess = process
             touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
-            lastTouchResult = "实时 MotionEvent 注入进程已就绪"
+            Thread {
+                try { process.errorStream.bufferedReader().useLines { lines -> lines.forEach { Log.w("ZFlip5MirrorInput", it) } } }
+                catch (_: Throwable) { }
+            }.apply { isDaemon = true; name = "mirror-touch-stderr"; start() }
+            Thread {
+                try { reader.useLines { lines -> lines.forEach { touchAcknowledgements.offer(it) } } }
+                catch (_: Throwable) { }
+            }.apply { isDaemon = true; name = "mirror-touch-ack"; start() }
+            lastTouchResult = "实时 MotionEvent 注入进程已就绪；尚未确认触摸可达"
             true
         } catch (t: Throwable) {
             lastTouchResult = "实时输入进程异常：${t.javaClass.simpleName}: ${t.message}"
@@ -202,8 +219,22 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             writer.write("$kind 0 0:$x:$y")
             writer.newLine()
             writer.flush()
-            lastTouchResult = "已发送实时触摸事件：$kind"
-            true
+            val acknowledgement = touchAcknowledgements.poll(900, TimeUnit.MILLISECONDS)
+            if (acknowledgement == null) {
+                lastTouchResult = "系统触摸确认超时（事件 $kind，Display 0）；输入进程已重置"
+                stopTouchServerLocked()
+                return false
+            }
+            val fields = acknowledgement.split('|', limit = 3)
+            if (fields.size < 3 || fields[0] != "ACK") {
+                lastTouchResult = "输入确认协议异常：${acknowledgement.take(160)}"
+                stopTouchServerLocked()
+                return false
+            }
+            val accepted = fields[1] == "1"
+            lastTouchResult = if (accepted) "系统已接受触摸事件 $kind（${fields[2]}）"
+                else "系统拒绝触摸事件 $kind：${fields[2]}"
+            accepted
         } catch (t: Throwable) {
             lastTouchResult = "发送触摸事件失败：${t.javaClass.simpleName}: ${t.message}"
             stopTouchServerLocked()
@@ -216,6 +247,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         touchWriter = null
         runCatching { touchProcess?.destroy() }
         touchProcess = null
+        touchAcknowledgements.clear()
         coverPointerActive = false
     }
 
@@ -273,6 +305,5 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         private const val COVER_DISPLAY_ID = "1"
         private const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
         private const val COVER_COMPONENT = "com.zflip5.mirror/.CoverMirrorActivity"
-        private const val INJECT_ASYNC = 0
     }
 }
