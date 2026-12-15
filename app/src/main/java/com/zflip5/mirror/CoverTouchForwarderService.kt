@@ -36,13 +36,12 @@ class CoverTouchForwarderService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        if (Build.VERSION.SDK_INT >= 34) {
-            runCatching {
-                serviceInfo = serviceInfo.apply {
-                    setMotionEventSources(InputDevice.SOURCE_TOUCHSCREEN)
-                }
-            }
-        }
+        // Deliberately do not subscribe to SOURCE_TOUCHSCREEN yet.
+        // Android routes subscribed MotionEvent sources exclusively to this service,
+        // rather than forwarding them to the normal system input pipeline. The public
+        // API cannot filter this subscription by display, so enabling it here could
+        // swallow touches on both inner and cover displays. Keep this service inert
+        // until a per-display input interception path is proven on Samsung firmware.
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
