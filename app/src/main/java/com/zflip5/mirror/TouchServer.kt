@@ -14,6 +14,7 @@ import android.view.MotionEvent
 object TouchServer {
     private const val TAG = "ZFlip5MirrorInput"
     private const val INJECT_WAIT_FOR_RESULT = 1
+    private const val INJECT_WAIT_FOR_FINISHED = 2
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -90,9 +91,16 @@ object TouchServer {
             )
             try {
                 setDisplayId.invoke(event, displayId)
-                // Mode 1 = WAIT_FOR_RESULT. Mode 0 always assumes success and cannot diagnose routing.
-                val accepted = inject.invoke(inputManager, event, INJECT_WAIT_FOR_RESULT) as? Boolean ?: false
-                acknowledge(accepted, "action=$action display=$displayId x=$x y=$y")
+                // A tap's DOWN/UP must reach and finish in the foreground app, not merely
+                // pass the dispatcher's permission/focus check. MOVE remains result-synchronous
+                // to avoid stalling every high-frequency drag sample.
+                val mode = if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
+                    INJECT_WAIT_FOR_FINISHED
+                } else {
+                    INJECT_WAIT_FOR_RESULT
+                }
+                val accepted = inject.invoke(inputManager, event, mode) as? Boolean ?: false
+                acknowledge(accepted, "mode=$mode action=$action display=$displayId x=$x y=$y")
                 if (!accepted) Log.e(TAG, "Input dispatcher rejected action=$action display=$displayId x=$x y=$y")
             } catch (t: Throwable) {
                 val cause = t.cause ?: t
