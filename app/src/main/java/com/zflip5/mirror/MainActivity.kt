@@ -204,6 +204,8 @@ class MainActivity : Activity() {
                 val result = shell.execute("cmd device_state state ${target.id}")
                 Thread.sleep(1800)
                 val after = shell.execute("cmd device_state state")
+                val displayDump = shell.execute("dumpsys display")
+                val windowDump = shell.execute("dumpsys window displays")
                 runOnUiThread {
                     report.text = buildString {
                         appendLine("展开状态切换结果")
@@ -215,6 +217,10 @@ class MainActivity : Activity() {
                         appendLine()
                         appendLine("切换后的 DisplayManager 实时枚举：")
                         appendLine(DisplayInventory(this@MainActivity).buildReport())
+                        appendLine("系统 DisplayManager dumpsys：")
+                        appendLine(displayDump)
+                        appendLine("系统 WindowManager displays：")
+                        appendLine(windowDump)
                         val committedAfter = Regex("""Committed state:.*?identifier=(\d+)""")
                             .find(after)?.groupValues?.get(1)?.toIntOrNull()
                         val applied = result.startsWith("exit=0\n") && committedAfter == target.id
