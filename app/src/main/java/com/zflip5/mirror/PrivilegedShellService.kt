@@ -61,13 +61,28 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
      * Read the authoritative orientation consumed by InputDispatcher for Display 0.
      * Samsung can report Display.rotation=0 while its active input viewport is ROTATION_90.
      */
-    override fun getInputViewportOrientation(): Int {
-        val dump = runCommand("/system/bin/dumpsys", "input")
-        val viewport = dump.lineSequence().firstOrNull { it.contains("Viewport") && it.contains("displayId=0") } ?: return -1
-        val match = Regex("orientation=(\\d+)").find(viewport)
-        return match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..3 } ?: -1
-    }
+    override fun getInputViewportOrientation(): Int = getInputViewportGeometry().firstOrNull() ?: -1
 
+    /** Returns [orientation, logicalWidth, logicalHeight] from InputDispatcher's active viewport. */
+    override fun getInputViewportGeometry(): IntArray {
+        val dump = runCommand("/system/bin/dumpsys", "input")
+        val viewport = dump.lineSequence().firstOrNull {
+            it.contains("Viewport") && it.contains("displayId=0")
+        } ?: return intArrayOf(-1, 0, 0)
+        val orientation = Regex("orientation=(\\d+)").find(viewport)
+            ?.groupValues?.getOrNull(1)?.toIntOrNull() ?: -1
+        val frame = Regex("logicalFrame=\\[\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*,\\s*(-?\\d+)\\s*\\]")
+            .find(viewport) ?: return intArrayOf(orientation, 0, 0)
+        val values = frame.groupValues
+        val left = values[1].toIntOrNull() ?: return intArrayOf(orientation, 0, 0)
+        val top = values[2].toIntOrNull() ?: return intArrayOf(orientation, 0, 0)
+        val right = values[3].toIntOrNull() ?: return intArrayOf(orientation, 0, 0)
+        val bottom = values[4].toIntOrNull() ?: return intArrayOf(orientation, 0, 0)
+        val width = right - left
+        val height = bottom - top
+        return if (orientation in 0..3 && width > 0 && height > 0) intArrayOf(orientation, width, height)
+        else intArrayOf(orientation, 0, 0)
+    }
 
     override fun getTouchDiagnostics(): String {
         val inputDump = runCommand("/system/bin/dumpsys", "input")
@@ -166,19 +181,22 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
                 transactionClass.getMethod("reparent", surfaceClass, surfaceClass).invoke(transaction, mirrorSurface, hostSurface)
                 transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType!!).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
-                val sourceMode = sourceDisplay.mode
-                val sourceWidth = sourceMode.physicalWidth
-                val sourceHeight = sourceMode.physicalHeight
-                val scale = minOf(hostWidth.toFloat() / sourceWidth, hostHeight.toFloat() / sourceHeight)
-                val x = (hostWidth - sourceWidth * scale) / 2f
-                val y = (hostHeight - sourceHeight * scale) / 2f
+                val viewport = getInputViewportGeometry()
+                val viewportOrientation = viewport.getOrNull(0) ?: -1
+                val sourceWidth = viewport.getOrNull(1) ?: 0
+                val sourceHeight = viewport.getOrNull(2) ?: 0
+                if (sourceWidth <= 0 || sourceHeight <= 0) {
+                    stopSurfaceMirrorLocked()
+                    return@synchronized "错误：无法读取 Display 0 的有效逻辑输入视口；不再使用物理屏幕尺寸猜测方向。"
+                }
+                val transform = DisplayContentTransform.fitCenter(hostWidth, hostHeight, sourceWidth, sourceHeight)
                 transactionClass.getMethod("setScale", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
-                    .invoke(transaction, mirrorSurface, scale, scale)
+                    .invoke(transaction, mirrorSurface, transform.scale, transform.scale)
                 transactionClass.getMethod("setPosition", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
-                    .invoke(transaction, mirrorSurface, x, y)
+                    .invoke(transaction, mirrorSurface, transform.left, transform.top)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
-                "内屏画面镜像已附加。\n来源：Display 0（${sourceWidth}×${sourceHeight}）\n外屏承载区：${hostWidth}×${hostHeight}\n等比缩放：${"%.4f".format(java.util.Locale.US, scale)}"
+                "内屏画面镜像已附加。\\n来源：Display 0 输入视口（${sourceWidth}×${sourceHeight}，方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\n等比缩放：${"%.4f".format(java.util.Locale.US, transform.scale)}"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
