@@ -8,13 +8,12 @@ import android.view.InputEvent
 import android.view.MotionEvent
 
 /**
- * Dedicated Shizuku-shell process. It acknowledges each event only after Android's
- * input dispatcher has decided whether the event can be injected.
+ * Dedicated Shizuku-shell process. Reads an ordered stream from stdin and injects
+ * MotionEvents asynchronously, matching OpenCover's app_process approach.
+ * A successful enqueue is not evidence that the target application handled the event.
  */
 object TouchServer {
     private const val TAG = "ZFlip5MirrorInput"
-    private const val INJECT_WAIT_FOR_RESULT = 1
-    private const val INJECT_WAIT_FOR_FINISHED = 2
 
     @JvmStatic
     fun main(args: Array<String>) {
@@ -44,20 +43,20 @@ object TouchServer {
             val line = input.readLine() ?: break
             val parts = line.trim().split(' ')
             if (parts.size != 3) {
-                acknowledge(false, "malformed_line")
+                Log.e(TAG, "Malformed input line: $line")
                 continue
             }
             val kind = parts[0].singleOrNull()
             val finger = parts[2].split(':')
             if (kind !in listOf('D', 'M', 'U', 'C') || finger.size != 3) {
-                acknowledge(false, "malformed_touch")
+                Log.e(TAG, "Malformed touch line: $line")
                 continue
             }
             val pointerId = finger[0].toIntOrNull()
             val x = finger[1].toFloatOrNull()
             val y = finger[2].toFloatOrNull()
             if (pointerId == null || x == null || y == null) {
-                acknowledge(false, "invalid_coordinates")
+                Log.e(TAG, "Invalid touch coordinates: $line")
                 continue
             }
 
@@ -91,31 +90,22 @@ object TouchServer {
             )
             try {
                 setDisplayId.invoke(event, displayId)
-                // A tap's DOWN/UP must reach and finish in the foreground app, not merely
-                // pass the dispatcher's permission/focus check. MOVE remains result-synchronous
-                // to avoid stalling every high-frequency drag sample.
-                val mode = if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_UP) {
-                    INJECT_WAIT_FOR_FINISHED
+                // Mode 0 is asynchronous: do not block the stream waiting for target-window completion.
+                // The caller serializes DOWN/MOVE/UP so every segment remains in gesture order.
+                val accepted = inject.invoke(inputManager, event, 0) as? Boolean ?: false
+                if (!accepted) {
+                    Log.e(TAG, "InputDispatcher rejected action=$action display=$displayId x=$x y=$y")
                 } else {
-                    INJECT_WAIT_FOR_RESULT
+                    Log.d(TAG, "Enqueued action=$action display=$displayId x=$x y=$y")
                 }
-                val accepted = inject.invoke(inputManager, event, mode) as? Boolean ?: false
-                acknowledge(accepted, "mode=$mode action=$action display=$displayId x=$x y=$y")
-                if (!accepted) Log.e(TAG, "Input dispatcher rejected action=$action display=$displayId x=$x y=$y")
             } catch (t: Throwable) {
                 val cause = t.cause ?: t
                 val detail = "${cause.javaClass.simpleName}:${cause.message ?: "no_message"}"
-                acknowledge(false, detail)
-                Log.e(TAG, "MotionEvent injection failed action=$action display=$displayId", cause)
+                Log.e(TAG, "MotionEvent injection failed action=$action display=$displayId: $detail", cause)
             } finally {
                 event.recycle()
             }
         }
     }
 
-    private fun acknowledge(accepted: Boolean, detail: String) {
-        val safe = detail.replace('|', '/').replace('\n', ' ').take(180)
-        println("ACK|${if (accepted) 1 else 0}|$safe")
-        System.out.flush()
-    }
 }
