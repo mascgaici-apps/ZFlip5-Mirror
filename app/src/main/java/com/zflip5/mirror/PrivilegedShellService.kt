@@ -57,6 +57,18 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     override fun getTouchStatus(): String = lastTouchResult
 
+    /**
+     * Read the authoritative orientation consumed by InputDispatcher for Display 0.
+     * Samsung can report Display.rotation=0 while its active input viewport is ROTATION_90.
+     */
+    override fun getInputViewportOrientation(): Int {
+        val dump = runCommand("/system/bin/dumpsys", "input")
+        val viewport = dump.lineSequence().firstOrNull { it.contains("Viewport") && it.contains("displayId=0") } ?: return -1
+        val match = Regex("orientation=(\\\\d+)").find(viewport)
+        return match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..3 } ?: -1
+    }
+
+
     override fun getTouchDiagnostics(): String {
         val inputDump = runCommand("/system/bin/dumpsys", "input")
         val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
