@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 64
-        versionName = "1.5.24-cover-landscape-host-fix"
+        versionCode = 65
+        versionName = "1.5.25-service-version-sync"
     }
 
     buildFeatures {
