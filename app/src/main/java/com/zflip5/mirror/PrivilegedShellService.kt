@@ -16,6 +16,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var appContext: Context? = null
     private val mirrorLock = Any()
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
+    private val touchLock = Any()
+    private var coverPointerActive = false
 
     constructor() : super()
     constructor(context: Context) : super() { appContext = context.applicationContext }
@@ -88,34 +90,51 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun injectCoverTouch(
         action: Int, x: Float, y: Float, downTime: Long, eventTime: Long,
         hostWidth: Int, hostHeight: Int
-    ): Boolean {
+    ): Boolean = synchronized(touchLock) {
         if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE &&
-            action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return false
-        if (hostWidth <= 0 || hostHeight <= 0) return false
-        val context = appContext ?: return false
-        val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(SOURCE_DISPLAY_ID) ?: return false
+            action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return@synchronized false
+        if (hostWidth <= 0 || hostHeight <= 0) return@synchronized false
+        val context = appContext ?: return@synchronized false
+        val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(SOURCE_DISPLAY_ID)
+            ?: return@synchronized false
         val mode = display.mode
         val sourceWidth = mode.physicalWidth
         val sourceHeight = mode.physicalHeight
-        if (sourceWidth <= 0 || sourceHeight <= 0) return false
+        if (sourceWidth <= 0 || sourceHeight <= 0) return@synchronized false
+
         val scale = minOf(hostWidth.toFloat() / sourceWidth, hostHeight.toFloat() / sourceHeight)
         val offsetX = (hostWidth - sourceWidth * scale) / 2f
         val offsetY = (hostHeight - sourceHeight * scale) / 2f
-        val sourceX = (x - offsetX) / scale
-        val sourceY = (y - offsetY) / scale
-        // Ignore letterbox bars, rather than accidentally tapping an edge of the inner screen.
-        if (sourceX < 0f || sourceY < 0f || sourceX >= sourceWidth || sourceY >= sourceHeight) return false
+        val rawSourceX = (x - offsetX) / scale
+        val rawSourceY = (y - offsetY) / scale
+
+        if (action == MotionEvent.ACTION_DOWN) {
+            // A tap beginning in the letterbox must not become an accidental edge tap.
+            if (rawSourceX < 0f || rawSourceY < 0f || rawSourceX >= sourceWidth || rawSourceY >= sourceHeight) {
+                coverPointerActive = false
+                return@synchronized false
+            }
+            coverPointerActive = true
+        } else if (!coverPointerActive) {
+            return@synchronized false
+        }
+
+        // Once a gesture starts on the image, clamp moves at the image edge so an
+        // outside drag still receives a matching UP/CANCEL and cannot leave touch stuck.
+        val sourceX = rawSourceX.coerceIn(0f, (sourceWidth - 1).toFloat())
+        val sourceY = rawSourceY.coerceIn(0f, (sourceHeight - 1).toFloat())
         var event: MotionEvent? = null
-        return try {
+        val injected = try {
             event = MotionEvent.obtain(downTime, eventTime, action, sourceX, sourceY, 0)
             event.source = InputDevice.SOURCE_TOUCHSCREEN
-            MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType).invoke(event, SOURCE_DISPLAY_ID)
+            MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
+                .invoke(event, SOURCE_DISPLAY_ID)
             val serviceManager = Class.forName("android.os.ServiceManager")
             val getService = serviceManager.getDeclaredMethod("getService", String::class.java).apply { isAccessible = true }
-            val binder = getService.invoke(null, "input") as? android.os.IBinder ?: return false
+            val binder = getService.invoke(null, "input") as? android.os.IBinder ?: return@synchronized false
             val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
             val asInterface = stub.getMethod("asInterface", android.os.IBinder::class.java)
-            val inputManager = asInterface.invoke(null, binder) ?: return false
+            val inputManager = asInterface.invoke(null, binder) ?: return@synchronized false
             val inputInterface = Class.forName("android.hardware.input.IInputManager")
             val inject = inputInterface.getMethod("injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
             (inject.invoke(inputManager, event, INJECT_ASYNC) as? Boolean) == true
@@ -123,7 +142,12 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             false
         } finally {
             event?.recycle()
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || (action == MotionEvent.ACTION_DOWN && !coverPointerActive)) {
+                coverPointerActive = false
+            }
         }
+        if (action == MotionEvent.ACTION_DOWN && !injected) coverPointerActive = false
+        injected
     }
 
     override fun detachCoverSurface(): String = synchronized(mirrorLock) {
