@@ -112,7 +112,21 @@ class CoverMirrorActivity : Activity() {
 
     private fun buildUi() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        surfaceView = SurfaceView(this)
+        surfaceView = SurfaceView(this).apply {
+            isClickable = true
+            setOnTouchListener { _, event ->
+                val bridge = remote
+                if (bridge != null && surfaceReady && surfaceWidth > 0 && surfaceHeight > 0) {
+                    runCatching {
+                        bridge.injectCoverTouch(
+                            event.actionMasked, event.x, event.y, event.downTime, event.eventTime,
+                            surfaceWidth, surfaceHeight
+                        )
+                    }
+                }
+                true
+            }
+        }
         root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
         statusView = TextView(this).apply {
             setTextColor(Color.WHITE)
