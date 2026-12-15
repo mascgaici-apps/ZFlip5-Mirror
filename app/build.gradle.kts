@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 42
-        versionName = "1.5.2-native-touch-input"
+        versionCode = 43
+        versionName = "1.5.3-shell-restart-touch"
     }
 
     buildFeatures {
