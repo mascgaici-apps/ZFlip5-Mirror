@@ -1,17 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application
         android:allowBackup="false"
         android:icon="@drawable/ic_launcher"
         android:label="Z Flip5 Mirror"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
-        <service
-            android:name=".MirrorProjectionService"
-            android:exported="false"
-            android:foregroundServiceType="mediaProjection" />
         <service
             android:name=".MirrorTouchAccessibilityService"
             android:label="@string/mirror_accessibility_service_label"
