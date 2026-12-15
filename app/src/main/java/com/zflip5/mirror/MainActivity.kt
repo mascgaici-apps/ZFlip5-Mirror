@@ -317,7 +317,7 @@ class MainActivity : Activity() {
         report.text = "正在读取 SurfaceFlinger 物理显示器 ID……"
         Thread {
             val output = shell.execute("dumpsys SurfaceFlinger --display-id")
-            val ids = Regex("""(?m)^\\s*Display\\s+(\\d+)\\b""")
+            val ids = Regex("""(?m)^\s*Display\s+(\d+)\b""")
                 .findAll(output)
                 .mapNotNull { it.groupValues.getOrNull(1)?.toLongOrNull() }
                 .distinct()
@@ -328,7 +328,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 if (ids.size < 2) {
-                    report.text = "当前只识别到 \${ids.size} 个物理显示器，至少需要两个处于可用状态的物理显示器。\\n$output"
+                    report.text = "当前只识别到 \${ids.size} 个物理显示器，至少需要两个处于可用状态的物理显示器。\n$output"
                     return@runOnUiThread
                 }
                 val source = ids[0]
@@ -336,10 +336,10 @@ class MainActivity : Activity() {
                 AlertDialog.Builder(this)
                     .setTitle("确认物理显示器镜像")
                     .setMessage(
-                        "将按 SurfaceFlinger 当前枚举顺序尝试：\\n" +
-                            "源显示器（第一项）：$source\\n" +
-                            "目标显示器（第二项）：$target\\n\\n" +
-                            "系统枚举顺序不一定等于内屏/外屏顺序。请确认设备当前处于你希望测试的状态。\\n" +
+                        "将按 SurfaceFlinger 当前枚举顺序尝试：\n" +
+                            "源显示器（第一项）：$source\n" +
+                            "目标显示器（第二项）：$target\n\n" +
+                            "系统枚举顺序不一定等于内屏/外屏顺序。请确认设备当前处于你希望测试的状态。\n" +
                             "若画面异常，可立即点击“停止物理屏幕镜像”。该实验不修改 wm 分辨率或密度。"
                     )
                     .setNegativeButton("取消", null)
@@ -384,7 +384,7 @@ class MainActivity : Activity() {
             val result = shell.execute("service call SurfaceFlinger 1044 i64 1")
             val after = shell.execute("dumpsys SurfaceFlinger --display-id")
             runOnUiThread {
-                report.text = "停止物理显示器镜像命令：\\nservice call SurfaceFlinger 1044 i64 1\\n\\n执行结果：\\n$result\\n\\n物理显示器状态：\\n$after\\n\\n请确认外屏已恢复原显示。"
+                report.text = "停止物理显示器镜像命令：\nservice call SurfaceFlinger 1044 i64 1\n\n执行结果：\n$result\n\n物理显示器状态：\n$after\n\n请确认外屏已恢复原显示。"
             }
         }.start()
     }
