@@ -68,7 +68,10 @@ class CoverTouchForwarderService : AccessibilityService() {
     private fun beginGesture(event: MotionEvent) {
         resetGesture()
         if (event.pointerCount != 1) return
-        if (!resolveDisplays(event.displayId)) return
+        val eventDisplayId = readEventDisplayId(event)
+        // getDisplayId() is a hidden framework API on Android; if OEM policy blocks
+        // reflection, fail closed rather than guessing which screen produced the touch.
+        if (eventDisplayId < 0 || !resolveDisplays(eventDisplayId)) return
         gestureDownTime = event.eventTime
         gesturePath = Path()
         val point = mapPoint(event.x, event.y) ?: run {
@@ -116,7 +119,13 @@ class CoverTouchForwarderService : AccessibilityService() {
         resetGesture()
     }
 
+    private fun readEventDisplayId(event: MotionEvent): Int = runCatching {
+        val method = android.view.InputEvent::class.java.getMethod("getDisplayId")
+        (method.invoke(event) as? Int) ?: -1
+    }.getOrDefault(-1)
+
     private fun resolveDisplays(inputId: Int): Boolean {
+        if (inputId < 0) return false
         val displays = getSystemService(DisplayManager::class.java).displays
         if (displays.size < 2) return false
         val metrics = displays.associate { display ->
