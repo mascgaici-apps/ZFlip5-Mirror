@@ -106,6 +106,9 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
         Shizuku.removeBinderDeadListener(binderDead)
         if (isFinishing) {
             detachProjectionSurface()
+            runCatching {
+                startService(Intent(this, MirrorProjectionService::class.java).setAction(MirrorProjectionService.ACTION_STOP))
+            }
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
             if (bindingRequested || remote != null) {
