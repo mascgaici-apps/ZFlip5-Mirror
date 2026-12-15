@@ -33,5 +33,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             command == "cmd device_state state" ||
             command.matches(Regex("""cmd device_state state [0-9]+""")) ||
             command == "cmd device_state state reset" ||
+            command == "dumpsys display" ||
+            command == "dumpsys window displays" ||
             command == "id"
 }
