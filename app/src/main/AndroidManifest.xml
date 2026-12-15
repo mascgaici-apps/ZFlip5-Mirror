@@ -6,6 +6,17 @@
         android:label="Z Flip5 Mirror"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service
+            android:name=".MirrorTouchAccessibilityService"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/mirror_touch_accessibility" />
+        </service>
         <activity
             android:name=".CoverMirrorActivity"
             android:excludeFromRecents="true"
