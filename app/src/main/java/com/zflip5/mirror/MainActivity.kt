@@ -153,6 +153,18 @@ class MainActivity : Activity() {
             val usbDump = shell.execute("dumpsys usb")
             val displayShellHelp = shell.execute("cmd display help")
             val surfaceFlingerLayers = shell.execute("dumpsys SurfaceFlinger --list")
+            val mirrorPermissions = listOf(
+                "android.permission.READ_FRAME_BUFFER",
+                "android.permission.CAPTURE_VIDEO_OUTPUT",
+                "android.permission.ADD_MIRROR_DISPLAY",
+                "android.permission.ACCESS_SURFACE_FLINGER",
+                "android.permission.MANAGE_DISPLAYS",
+                "android.permission.MONITOR_INPUT",
+                "android.permission.INJECT_EVENTS",
+                "android.permission.CONTROL_DEVICE_STATE"
+            ).associateWith { permission ->
+                shell.execute("cmd package check-permission $permission com.android.shell")
+            }
             runOnUiThread {
                 report.text = buildString {
                     append(DisplayInventory(this@MainActivity).buildReport())
@@ -187,6 +199,10 @@ class MainActivity : Activity() {
                     appendLine(displayShellHelp)
                     appendLine("SurfaceFlinger 合成层列表：")
                     appendLine(surfaceFlingerLayers)
+                    appendLine("ADB Shell 原生镜像 / 触控所需权限探测：")
+                    mirrorPermissions.forEach { (permission, result) ->
+                        appendLine("$permission：$result")
+                    }
                     appendLine()
                     appendLine("本次只读取并保存参数，没有修改显示设置。")
                 }
