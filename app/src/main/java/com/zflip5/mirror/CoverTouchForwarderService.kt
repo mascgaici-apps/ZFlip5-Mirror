@@ -11,6 +11,7 @@ import android.os.Looper
 import android.util.DisplayMetrics
 import android.view.Display
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.accessibility.AccessibilityEvent
 import kotlin.math.min
 
@@ -35,6 +36,8 @@ class CoverTouchForwarderService : AccessibilityService() {
     private var targetHeight = 0
     private var sourceWidth = 0
     private var sourceHeight = 0
+    private var coverRotation = Surface.ROTATION_0
+    private var innerRotation = Surface.ROTATION_0
     private var scale = 1f
     private var offsetX = 0f
     private var offsetY = 0f
@@ -110,13 +113,17 @@ class CoverTouchForwarderService : AccessibilityService() {
         val newSourceHeight = cover.first.third
         val newTargetWidth = inner.first.second
         val newTargetHeight = inner.first.third
+        val newCoverRotation = cover.third
+        val newInnerRotation = inner.third
         if (controller != null &&
             coverDisplayId == newCoverId &&
             innerDisplayId == newInnerId &&
             sourceWidth == newSourceWidth &&
             sourceHeight == newSourceHeight &&
             targetWidth == newTargetWidth &&
-            targetHeight == newTargetHeight
+            targetHeight == newTargetHeight &&
+            coverRotation == newCoverRotation &&
+            innerRotation == newInnerRotation
         ) return
 
         unregisterController()
@@ -126,6 +133,17 @@ class CoverTouchForwarderService : AccessibilityService() {
         sourceHeight = newSourceHeight
         targetWidth = newTargetWidth
         targetHeight = newTargetHeight
+        coverRotation = newCoverRotation
+        innerRotation = newInnerRotation
+        resetGesture()
+
+        // The current mapper uses the displays' logical coordinate spaces directly.
+        // If Samsung reports different rotations, fail closed rather than dispatching
+        // touches to a potentially wrong location until an explicit rotation transform exists.
+        if (coverRotation != innerRotation) {
+            unregisterController()
+            return
+        }
 
         scale = min(sourceWidth.toFloat() / targetWidth, sourceHeight.toFloat() / targetHeight)
         if (scale <= 0f) {
