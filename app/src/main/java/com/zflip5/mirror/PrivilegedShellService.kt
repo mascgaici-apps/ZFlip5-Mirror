@@ -65,7 +65,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
         return buildString {
             appendLine("ZFlip5-Mirror 触摸诊断")
-            appendLine("Shizuku UID=" + Process.myUid() + " touchPID=" + (touchProcess?.pid() ?: -1) + " alive=" + (touchProcess?.isAlive == true))
+            appendLine("Shizuku PID=" + Process.myPid() + " UID=" + Process.myUid() + " touchProcessAlive=" + (touchProcess?.isAlive == true) + " touchProcessInfo=" + serverInfo)
             appendLine("输入服务：" + serverInfo)
             appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
