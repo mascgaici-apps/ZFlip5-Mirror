@@ -1,4 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="accessibility_service_description">将外屏触摸坐标映射并转发到内屏显示器。启用后会接管外屏触摸输入；关闭服务即可恢复原状。</string>
+    <string name="accessibility_service_description">触控转发服务目前保持停用状态。系统公开接口尚不能安全地区分内屏与外屏触摸事件；请勿将此服务用于日常触控。</string>
 </resources>
