@@ -153,19 +153,19 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
                 Thread({
                     val args = if (isTap) {
-                        arrayOf("/system/bin/input", "-d", SOURCE_DISPLAY_ID.toString(), "tap", sx.toString(), sy.toString())
+                        arrayOf("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID.toString(), "tap", sx.toString(), sy.toString())
                     } else {
-                        arrayOf("/system/bin/input", "-d", SOURCE_DISPLAY_ID.toString(), "swipe",
+                        arrayOf("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID.toString(), "swipe",
                             sx.toString(), sy.toString(), ex.toString(), ey.toString(), duration.toString())
                     }
                     runCatching {
                         val process = ProcessBuilder(*args).redirectErrorStream(true).start()
-                        val output = process.inputStream.bufferedReader().use { it.readText() }
                         if (!process.waitFor(5, TimeUnit.SECONDS)) {
                             process.destroyForcibly()
-                            lastTouchResult = "触摸转发超时"
+                            lastTouchResult = "触摸转发超时：input 命令未退出"
                         } else {
-                            lastTouchResult = if (process.exitValue() == 0) "触摸已发送至内屏" else
+                            val output = process.inputStream.bufferedReader().use { it.readText() }
+                            lastTouchResult = if (process.exitValue() == 0) "触摸命令已执行：Display $SOURCE_DISPLAY_ID" else
                                 "触摸转发失败(exit=${process.exitValue()}): ${output.take(180)}"
                         }
                     }.onFailure {
