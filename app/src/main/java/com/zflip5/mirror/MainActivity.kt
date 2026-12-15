@@ -15,6 +15,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
 import android.view.accessibility.AccessibilityManager
+import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -111,9 +112,29 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
             text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
         }
+        val diagnosticsButton = Button(this).apply {
+            text = "读取触摸诊断报告"
+            setOnClickListener {
+                val bridge = remote
+                if (bridge == null) {
+                    showStatus("触摸诊断暂不可用：Shizuku 显示控制服务未连接。")
+                } else {
+                    text = "正在读取……"
+                    Thread {
+                        val report = runCatching { bridge.getTouchDiagnostics() }
+                            .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
+                        runOnUiThread {
+                            status.text = report
+                            text = "读取触摸诊断报告"
+                        }
+                    }.start()
+                }
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(ScrollView(this).apply { addView(content) })
@@ -300,8 +321,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 17
-        private const val APP_VERSION = "1.5.17"
+        private const val USER_SERVICE_VERSION = 18
+        private const val APP_VERSION = "1.5.18-touch-diagnostics"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
