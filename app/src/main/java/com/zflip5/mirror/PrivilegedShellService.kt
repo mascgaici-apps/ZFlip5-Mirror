@@ -7,8 +7,7 @@ import android.util.Log
 import android.view.SurfaceControl
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 /**
  * Shizuku UserService. Mirrors logical display 0 into the cover SurfaceView
@@ -22,7 +21,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var coverPointerActive = false
     private var touchProcess: java.lang.Process? = null
     private var touchWriter: BufferedWriter? = null
-    private val touchAcknowledgements = LinkedBlockingQueue<String>()
+    // Match OpenCover's input path: one ordered writer, with no per-event Binder wait.
+    private val touchWriteExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-touch-writer").apply { isDaemon = true } }
+    private var touchGeneration = 0L
     @Volatile private var lastTouchResult = "尚未转发触摸"
     @Volatile private var deviceStateOverridden = false
 
@@ -122,7 +123,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             }
         }
 
-    /** Forward live cover coordinates as MotionEvents and wait for the input dispatcher result. */
+    /** Enqueue live cover coordinates; the dedicated shell process injects them asynchronously in order. */
     override fun injectCoverTouch(
         action: Int, x: Float, y: Float, downTime: Long, eventTime: Long,
         hostWidth: Int, hostHeight: Int
@@ -181,7 +182,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
      * them through InputManagerGlobal with an explicit target display ID.
      */
     private fun startTouchServer(): String = synchronized(touchLock) {
-        if (ensureTouchServerLocked()) "实时输入进程已启动；触摸事件将逐条等待系统确认（Display 0）" else lastTouchResult
+        if (ensureTouchServerLocked()) "实时输入进程已启动；异步单线程触控通道就绪（Display 0）" else lastTouchResult
     }
 
     private fun ensureTouchServerLocked(): Boolean {
@@ -207,14 +208,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 lastTouchResult = "实时输入进程启动失败：${detail.take(180)}"
                 return false
             }
-            touchAcknowledgements.clear()
             touchProcess = process
             touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
             Thread {
-                try { reader.useLines { lines -> lines.forEach { touchAcknowledgements.offer(it) } } }
+                try { reader.useLines { lines -> lines.forEach { Log.d("ZFlip5MirrorInput", it) } } }
                 catch (_: Throwable) { }
-            }.apply { isDaemon = true; name = "mirror-touch-ack"; start() }
-            lastTouchResult = "实时 MotionEvent 注入进程已就绪；尚未确认触摸可达"
+            }.apply { isDaemon = true; name = "mirror-touch-output"; start() }
+            lastTouchResult = "实时 MotionEvent 注入进程已就绪；事件将异步送入 Display 0"
             true
         } catch (t: Throwable) {
             lastTouchResult = "实时输入进程异常：${t.javaClass.simpleName}: ${t.message}"
@@ -223,44 +223,43 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     }
 
     private fun writeTouchLocked(kind: Char, x: Float, y: Float): Boolean {
+        val writer = touchWriter
+        if (writer == null || touchProcess?.isAlive != true) {
+            lastTouchResult = "实时输入进程未运行，事件 $kind 未发送"
+            return false
+        }
+        val line = "$kind 0 0:$x:$y"
+        val generation = touchGeneration
         return try {
-            val writer = touchWriter ?: return false
-            writer.write("$kind 0 0:$x:$y")
-            writer.newLine()
-            writer.flush()
-            // WAIT_FOR_FINISHED can legitimately wait while the foreground app consumes
-            // ACTION_DOWN/ACTION_UP. The system injection timeout is longer than the
-            // short MOVE acknowledgement window.
-            val waitMs = if (kind == 'D' || kind == 'U') 5_500L else 900L
-            val acknowledgement = touchAcknowledgements.poll(waitMs, TimeUnit.MILLISECONDS)
-            if (acknowledgement == null) {
-                lastTouchResult = "系统触摸确认超时（事件 $kind，等待 ${waitMs}ms，Display 0）；输入进程已重置"
-                stopTouchServerLocked()
-                return false
+            touchWriteExecutor.execute {
+                synchronized(touchLock) {
+                    if (generation != touchGeneration) return@synchronized
+                    val activeWriter = touchWriter ?: return@synchronized
+                    try {
+                        activeWriter.write(line)
+                        activeWriter.newLine()
+                        activeWriter.flush()
+                        lastTouchResult = "事件 $kind 已异步发送到输入进程（Display 0）；目标应用执行结果未确认"
+                    } catch (t: Throwable) {
+                        lastTouchResult = "异步发送事件 $kind 失败：${t.javaClass.simpleName}: ${t.message}"
+                        stopTouchServerLocked()
+                    }
+                }
             }
-            val fields = acknowledgement.split('|', limit = 3)
-            if (fields.size < 3 || fields[0] != "ACK") {
-                lastTouchResult = "输入确认协议异常：${acknowledgement.take(160)}"
-                stopTouchServerLocked()
-                return false
-            }
-            val accepted = fields[1] == "1"
-            lastTouchResult = if (accepted) "系统已接受触摸事件 $kind（${fields[2]}）"
-                else "系统拒绝触摸事件 $kind：${fields[2]}"
-            accepted
+            lastTouchResult = "事件 $kind 已加入有序触控队列（Display 0）；目标应用执行结果未确认"
+            true
         } catch (t: Throwable) {
-            lastTouchResult = "发送触摸事件失败：${t.javaClass.simpleName}: ${t.message}"
-            stopTouchServerLocked()
+            lastTouchResult = "触控队列不可用：${t.javaClass.simpleName}: ${t.message}"
             false
         }
     }
 
     private fun stopTouchServerLocked() {
+        touchGeneration++
         runCatching { touchWriter?.close() }
         touchWriter = null
         runCatching { touchProcess?.destroy() }
         touchProcess = null
-        touchAcknowledgements.clear()
         coverPointerActive = false
     }
 
