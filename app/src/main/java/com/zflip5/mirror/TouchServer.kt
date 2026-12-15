@@ -93,14 +93,16 @@ object TouchServer {
                 // Mode 0 is asynchronous: do not block the stream waiting for target-window completion.
                 // The caller serializes DOWN/MOVE/UP so every segment remains in gesture order.
                 val accepted = inject.invoke(inputManager, event, 0) as? Boolean ?: false
-                if (!accepted) {
-                    Log.e(TAG, "InputDispatcher rejected action=$action display=$displayId x=$x y=$y")
-                } else {
-                    Log.d(TAG, "Enqueued action=$action display=$displayId x=$x y=$y")
-                }
+                val detail = "action=$action display=$displayId x=$x y=$y"
+                println("ACK|${if (accepted) 1 else 0}|$detail")
+                System.out.flush()
+                if (!accepted) Log.e(TAG, "InputDispatcher rejected $detail")
+                else Log.d(TAG, "Enqueued $detail")
             } catch (t: Throwable) {
                 val cause = t.cause ?: t
                 val detail = "${cause.javaClass.simpleName}:${cause.message ?: "no_message"}"
+                println("ACK|0|$detail")
+                System.out.flush()
                 Log.e(TAG, "MotionEvent injection failed action=$action display=$displayId: $detail", cause)
             } finally {
                 event.recycle()
