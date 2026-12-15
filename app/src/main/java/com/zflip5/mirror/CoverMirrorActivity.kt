@@ -193,7 +193,10 @@ class CoverMirrorActivity : Activity() {
                     touchActive = forwardAccessibilityTouch(event)
                     if (touchActive) {
                         touchRouteAccessibility = true
-                        showAccessibilitySubmitted()
+                        MirrorTouchAccessibilityService.instance?.gestureStatusListener = { detail ->
+                            updateStatus("辅助功能系统回调：$detail；目标应用执行结果仍需实测。")
+                        }
+                        showAccessibilitySubmitted(bridge)
                     } else if (bridge != null) {
                         showTouchFailure(bridge)
                     } else {
@@ -211,7 +214,8 @@ class CoverMirrorActivity : Activity() {
                 if (!ok) {
                     touchActive = false
                     if (touchRouteAccessibility) {
-                        updateStatus("辅助功能手势已中断，目标应用执行结果未确认。")
+                        val detail = MirrorTouchAccessibilityService.instance?.getGestureStatus() ?: "服务实例已断开"
+                        updateStatus("辅助功能手势已中断：$detail；目标应用执行结果未确认。")
                     } else if (bridge != null) {
                         showTouchFailure(bridge)
                     }
@@ -289,10 +293,11 @@ class CoverMirrorActivity : Activity() {
         }
     }
 
-    private fun showAccessibilitySubmitted() {
+    private fun showAccessibilitySubmitted(bridge: IPrivilegedShell?) {
         handler.removeCallbacks(hideTouchStatus)
-        updateStatus("Shizuku 注入未通过，辅助功能手势已提交；目标应用执行结果尚未确认")
-        handler.postDelayed(hideTouchStatus, 1_300L)
+        val shizukuDetail = bridge?.let { runCatching { it.getTouchStatus() }.getOrDefault("读取 Shizuku 状态失败") }
+            ?: "Shizuku 服务未连接"
+        updateStatus("Shizuku 注入失败：$shizukuDetail\n无障碍手势已提交，正在等待系统回调……")
     }
 
     private fun showTouchFailure(bridge: IPrivilegedShell) {
