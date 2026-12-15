@@ -182,15 +182,22 @@ class CoverMirrorActivity : Activity() {
             MotionEvent.ACTION_DOWN -> {
                 touchRouteAccessibility = false
                 accessibilityTouchActive = false
-                touchActive = send(MotionEvent.ACTION_DOWN)
+
+                // OpenCover's proven single-finger route is a live accessibility gesture
+                // explicitly assigned to Display 0. Prefer it for tap/drag continuity.
+                touchActive = forwardAccessibilityTouch(event)
                 if (touchActive) {
-                    if (bridge != null) showTouchDelivered(bridge)
+                    touchRouteAccessibility = true
+                    showAccessibilityDelivered()
                 } else {
-                    touchActive = forwardAccessibilityTouch(event)
-                    touchRouteAccessibility = touchActive
-                    if (touchActive) showAccessibilityDelivered()
-                    else if (bridge != null) showTouchFailure(bridge)
-                    else updateStatus("触摸失败：Shizuku 与辅助功能通道均不可用。")
+                    touchActive = send(MotionEvent.ACTION_DOWN)
+                    if (touchActive) {
+                        showTouchDelivered(bridge!!)
+                    } else if (bridge != null) {
+                        showTouchFailure(bridge)
+                    } else {
+                        updateStatus("触摸失败：辅助功能与 Shizuku 通道均不可用。")
+                    }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
