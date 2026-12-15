@@ -1,6 +1,7 @@
 package com.zflip5.mirror
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -67,6 +68,14 @@ class MainActivity : Activity() {
             text = "切换为系统展开状态（双屏点亮）"
             setOnClickListener { requestUnfoldedState() }
         }
+        val mirror = Button(this).apply {
+            text = "尝试物理屏幕镜像（第一屏 → 第二屏）"
+            setOnClickListener { startPhysicalDisplayMirror() }
+        }
+        val stopMirror = Button(this).apply {
+            text = "停止物理屏幕镜像"
+            setOnClickListener { stopPhysicalDisplayMirror() }
+        }
         val restore = Button(this).apply {
             text = "恢复进入前的设备状态"
             setOnClickListener { restorePreviousDeviceState() }
@@ -84,6 +93,8 @@ class MainActivity : Activity() {
             addView(connect, LinearLayout.LayoutParams(-1, -2))
             addView(capture, LinearLayout.LayoutParams(-1, -2))
             addView(unfold, LinearLayout.LayoutParams(-1, -2))
+            addView(mirror, LinearLayout.LayoutParams(-1, -2))
+            addView(stopMirror, LinearLayout.LayoutParams(-1, -2))
             addView(restore, LinearLayout.LayoutParams(-1, -2))
             addView(report, LinearLayout.LayoutParams(-1, -2))
         }
@@ -292,6 +303,88 @@ class MainActivity : Activity() {
                         appendLine("若显示异常，点击“恢复进入前的设备状态”。")
                     }
                 }
+            }
+        }.start()
+    }
+
+
+    /**
+     * Android 16 SurfaceFlinger transaction 1044 mirrors one physical display to another.
+     * IDs are read at runtime; the user confirms the observed enumeration order before mutation.
+     */
+    private fun startPhysicalDisplayMirror() {
+        val shell = privilegedShell ?: return appendMessage("尚未连接特权 Shell。请先连接 Shizuku。")
+        report.text = "正在读取 SurfaceFlinger 物理显示器 ID……"
+        Thread {
+            val output = shell.execute("dumpsys SurfaceFlinger --display-id")
+            val ids = Regex("""(?m)^\\s*Display\\s+(\\d+)\\b""")
+                .findAll(output)
+                .mapNotNull { it.groupValues.getOrNull(1)?.toLongOrNull() }
+                .distinct()
+                .toList()
+            runOnUiThread {
+                if (!output.startsWith("exit=0\n")) {
+                    report.text = "读取物理显示器 ID 失败，未执行镜像。\n$output"
+                    return@runOnUiThread
+                }
+                if (ids.size < 2) {
+                    report.text = "当前只识别到 \${ids.size} 个物理显示器，至少需要两个处于可用状态的物理显示器。\\n$output"
+                    return@runOnUiThread
+                }
+                val source = ids[0]
+                val target = ids[1]
+                AlertDialog.Builder(this)
+                    .setTitle("确认物理显示器镜像")
+                    .setMessage(
+                        "将按 SurfaceFlinger 当前枚举顺序尝试：\\n" +
+                            "源显示器（第一项）：$source\\n" +
+                            "目标显示器（第二项）：$target\\n\\n" +
+                            "系统枚举顺序不一定等于内屏/外屏顺序。请确认设备当前处于你希望测试的状态。\\n" +
+                            "若画面异常，可立即点击“停止物理屏幕镜像”。该实验不修改 wm 分辨率或密度。"
+                    )
+                    .setNegativeButton("取消", null)
+                    .setPositiveButton("开始镜像") { _, _ ->
+                        report.text = "正在请求 SurfaceFlinger 建立物理显示器镜像……"
+                        Thread {
+                            val command = "service call SurfaceFlinger 1044 i64 0 i64 $source i64 $target"
+                            val result = shell.execute(command)
+                            Thread.sleep(900)
+                            val after = shell.execute("dumpsys SurfaceFlinger --display-id")
+                            runOnUiThread {
+                                report.text = buildString {
+                                    appendLine("SurfaceFlinger 物理显示器镜像实验")
+                                    appendLine("源物理显示器 ID：$source")
+                                    appendLine("目标物理显示器 ID：$target")
+                                    appendLine("执行命令：$command")
+                                    appendLine("执行返回：")
+                                    appendLine(result)
+                                    appendLine("执行后物理显示器状态：")
+                                    appendLine(after)
+                                    appendLine()
+                                    appendLine(
+                                        if (result.startsWith("exit=0\n") && !result.contains("SecurityException", true))
+                                            "命令已送达 SurfaceFlinger；这不等于画面已成功显示，请观察外屏是否出现内屏画面。"
+                                        else
+                                            "系统拒绝或不支持该镜像事务；没有宣称镜像成功。"
+                                    )
+                                    appendLine("停止方式：点击“停止物理屏幕镜像”。")
+                                }
+                            }
+                        }.start()
+                    }
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun stopPhysicalDisplayMirror() {
+        val shell = privilegedShell ?: return appendMessage("尚未连接特权 Shell。请先连接 Shizuku。")
+        report.text = "正在请求 SurfaceFlinger 停止物理显示器镜像……"
+        Thread {
+            val result = shell.execute("service call SurfaceFlinger 1044 i64 1")
+            val after = shell.execute("dumpsys SurfaceFlinger --display-id")
+            runOnUiThread {
+                report.text = "停止物理显示器镜像命令：\\nservice call SurfaceFlinger 1044 i64 1\\n\\n执行结果：\\n$result\\n\\n物理显示器状态：\\n$after\\n\\n请确认外屏已恢复原显示。"
             }
         }.start()
     }
