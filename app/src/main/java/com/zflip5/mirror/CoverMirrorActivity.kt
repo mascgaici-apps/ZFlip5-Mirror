@@ -40,6 +40,8 @@ class CoverMirrorActivity : Activity() {
     private var lastShizukuFailureDetail = "尚未尝试 Shizuku 注入"
     private var touchSourceWidth = 0
     private var touchSourceHeight = 0
+    private var touchPhysicalWidth = 0
+    private var touchPhysicalHeight = 0
     private var touchScale = 1f
     private var touchOffsetX = 0f
     private var touchOffsetY = 0f
@@ -168,88 +170,28 @@ class CoverMirrorActivity : Activity() {
      * Accessibility dispatchGesture is fallback only; a successful submit is not
      * treated as proof that the target app handled the gesture.
      */
+    /**
+     * Single-finger touch is streamed live through AccessibilityService, matching
+     * OpenCover's working folded-mirror route. Shizuku command replay is deliberately
+     * not used here: an accepted shell enqueue is not proof of target-window delivery.
+     */
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
-        val bridge = remote
-
-        fun send(action: Int): Boolean = bridge?.let {
-            runCatching {
-                it.injectCoverTouch(
-                    action, event.x, event.y, event.downTime, event.eventTime,
-                    surfaceWidth, surfaceHeight
-                )
-            }.getOrDefault(false)
-        } ?: false
-
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchRouteAccessibility = false
-                accessibilityTouchActive = false
-
-                // Do not let AccessibilityService.dispatchGesture's "accepted" result
-                // short-circuit the direct input route. Try shell injection first.
-                touchActive = send(MotionEvent.ACTION_DOWN)
-                if (touchActive && bridge != null) {
-                    lastShizukuFailureDetail = "Shizuku DOWN 事件已进入异步输入队列"
-                    showTouchDelivered(bridge)
-                } else {
-                    // Preserve the exact shell/InputDispatcher result before fallback status changes.
-                    lastShizukuFailureDetail = bridge?.let {
-                        runCatching { it.getTouchStatus() }.getOrDefault("读取 Shizuku 状态失败")
-                    } ?: "Shizuku 服务未连接"
-                    MirrorTouchAccessibilityService.instance?.gestureStatusListener = { detail ->
-                        updateStatus(
-                            "Shizuku 注入失败：$lastShizukuFailureDetail\\n" +
-                            "无障碍系统回调：$detail\\n" +
-                            "说明：系统完成手势片段不代表目标应用已执行操作。"
-                        )
-                    }
-                    touchActive = forwardAccessibilityTouch(event)
-                    if (touchActive) {
-                        touchRouteAccessibility = true
-                        showAccessibilitySubmitted()
-                    } else if (bridge != null) {
-                        showTouchFailure(bridge)
-                    } else {
-                        updateStatus("触摸失败：Shizuku 与辅助功能通道均不可用。")
-                    }
-                }
+                touchRouteAccessibility = true
+                touchActive = forwardAccessibilityTouch(event)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!touchActive) return
-                val ok = if (touchRouteAccessibility) {
-                    forwardAccessibilityTouch(event)
-                } else {
-                    send(MotionEvent.ACTION_MOVE)
-                }
-                if (!ok) {
-                    touchActive = false
-                    if (touchRouteAccessibility) {
-                        val detail = MirrorTouchAccessibilityService.instance?.getGestureStatus() ?: "服务实例已断开"
-                        updateStatus("辅助功能手势已中断：$detail；目标应用执行结果未确认。")
-                    } else if (bridge != null) {
-                        showTouchFailure(bridge)
-                    }
-                }
+                if (touchActive && !forwardAccessibilityTouch(event)) touchActive = false
             }
             MotionEvent.ACTION_UP -> {
-                if (!touchActive) return
-                if (touchRouteAccessibility) {
-                    forwardAccessibilityTouch(event)
-                } else if (!send(MotionEvent.ACTION_UP) && bridge != null) {
-                    showTouchFailure(bridge)
-                }
+                if (touchActive) forwardAccessibilityTouch(event)
                 touchActive = false
                 touchRouteAccessibility = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (touchActive) {
-                    if (touchRouteAccessibility) {
-                        forwardAccessibilityTouch(event)
-                    } else {
-                        send(MotionEvent.ACTION_CANCEL)
-                    }
-                }
+                if (touchActive) forwardAccessibilityTouch(event)
                 touchActive = false
                 touchRouteAccessibility = false
                 accessibilityTouchActive = false
@@ -264,25 +206,39 @@ class CoverMirrorActivity : Activity() {
             val display = getSystemService(android.hardware.display.DisplayManager::class.java)
                 .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return false
             val mode = display.mode
-            touchSourceWidth = mode.physicalWidth
-            touchSourceHeight = mode.physicalHeight
-            if (touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
+            touchPhysicalWidth = mode.physicalWidth
+            touchPhysicalHeight = mode.physicalHeight
+            val logical = android.util.DisplayMetrics()
+            display.getRealMetrics(logical)
+            touchSourceWidth = logical.widthPixels
+            touchSourceHeight = logical.heightPixels
+            if (touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0 ||
+                touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
+            // SurfaceControl mirrors physical-mode pixels; Accessibility gestures use
+            // the logical display coordinate space. Convert between them explicitly.
             touchScale = minOf(
-                surfaceWidth.toFloat() / touchSourceWidth,
-                surfaceHeight.toFloat() / touchSourceHeight
+                surfaceWidth.toFloat() / touchPhysicalWidth,
+                surfaceHeight.toFloat() / touchPhysicalHeight
             )
-            touchOffsetX = (surfaceWidth - touchSourceWidth * touchScale) / 2f
-            touchOffsetY = (surfaceHeight - touchSourceHeight * touchScale) / 2f
+            touchOffsetX = (surfaceWidth - touchPhysicalWidth * touchScale) / 2f
+            touchOffsetY = (surfaceHeight - touchPhysicalHeight * touchScale) / 2f
         }
-        if (touchScale <= 0f || touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
-        val sx = ((event.x - touchOffsetX) / touchScale).coerceIn(0f, (touchSourceWidth - 1).toFloat())
-        val sy = ((event.y - touchOffsetY) / touchScale).coerceIn(0f, (touchSourceHeight - 1).toFloat())
+        if (touchScale <= 0f || touchSourceWidth <= 0 || touchSourceHeight <= 0 ||
+            touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0) return false
+        val physicalX = ((event.x - touchOffsetX) / touchScale)
+            .coerceIn(0f, (touchPhysicalWidth - 1).toFloat())
+        val physicalY = ((event.y - touchOffsetY) / touchScale)
+            .coerceIn(0f, (touchPhysicalHeight - 1).toFloat())
+        val sx = (physicalX * touchSourceWidth / touchPhysicalWidth)
+            .coerceIn(0f, (touchSourceWidth - 1).toFloat())
+        val sy = (physicalY * touchSourceHeight / touchPhysicalHeight)
+            .coerceIn(0f, (touchSourceHeight - 1).toFloat())
         return when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val inside = event.x >= touchOffsetX &&
                     event.y >= touchOffsetY &&
-                    event.x < touchOffsetX + touchSourceWidth * touchScale &&
-                    event.y < touchOffsetY + touchSourceHeight * touchScale
+                    event.x < touchOffsetX + touchPhysicalWidth * touchScale &&
+                    event.y < touchOffsetY + touchPhysicalHeight * touchScale
                 accessibilityTouchActive = inside && service.forwardTouch(MotionEvent.ACTION_DOWN, sx, sy)
                 accessibilityTouchActive
             }
