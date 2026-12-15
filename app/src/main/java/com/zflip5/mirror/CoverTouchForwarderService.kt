@@ -186,6 +186,7 @@ class CoverTouchForwarderService : AccessibilityService() {
         controllerCallback = null
         coverDisplayId = Display.INVALID_DISPLAY
         innerDisplayId = Display.INVALID_DISPLAY
+        coordinateMapper = null
         resetGesture()
     }
 
