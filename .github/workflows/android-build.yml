@@ -62,13 +62,18 @@ jobs:
           EXPECTED="9379033c99520d6c90db4d220a1f0872ad92de695539d8ab0e8863229059095f"
           KEYTOOL="$JAVA_HOME/bin/keytool"
           LIST="$("$KEYTOOL" -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD")"
-          MATCHES="$(printf '%s\n' "$LIST" | awk -v expected="$EXPECTED" '
-            /^Alias name: / { alias=substr($0, index($0, ": ") + 2) }
-            /^Entry type: PrivateKeyEntry/ { private_entry=1; next }
-            /^Entry type:/ { private_entry=0 }
-            /^SHA256: / && private_entry {
-              fingerprint=$2
+          MATCHES="$(printf '%s\\n' "$LIST" | awk -v expected="$EXPECTED" '
+            {
+              line=$0
+              sub(/^[ \\t]+/, "", line)
+            }
+            line ~ /^Alias name: / { alias=substr(line, index(line, ": ") + 2) }
+            line ~ /^Entry type: PrivateKeyEntry/ { private_entry=1; next }
+            line ~ /^Entry type:/ { private_entry=0 }
+            line ~ /^SHA256: / && private_entry {
+              fingerprint=substr(line, index(line, ": ") + 2)
               gsub(/:/, "", fingerprint)
+              gsub(/[ \\t]/, "", fingerprint)
               if (tolower(fingerprint) == expected) print alias
             }
           ')"
