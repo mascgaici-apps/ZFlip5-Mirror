@@ -34,7 +34,7 @@ class CoverMirrorActivity : Activity() {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == android.view.Display.DEFAULT_DISPLAY) refreshMirrorForRotation()
+            if (displayId == android.view.Display.DEFAULT_DISPLAY || displayId == COVER_DISPLAY_ID.toInt()) refreshMirrorForRotation()
         }
     }
     private var remote: IPrivilegedShell? = null
@@ -60,7 +60,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(22)
+            .version(23)
     }
 
     private val connection = object : ServiceConnection {
