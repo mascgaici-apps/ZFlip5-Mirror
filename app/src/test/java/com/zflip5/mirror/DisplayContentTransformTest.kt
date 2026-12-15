@@ -26,9 +26,9 @@ class DisplayContentTransformTest {
         val t = DisplayContentTransform.fitCenter(748, 720, 2640, 1080)
         assertNull(t.mapCoverPoint(10f, 100f, false))
         val mapped = t.mapCoverPoint(747.5f, 360f, false)
-        assertNotNull(mapped)
-        assertEquals(2640f - 1f, mapped!!.first, 1.9f)
-        assertEquals(1080f / 2f, mapped.second, 1.9f)
+        val point = mapped ?: error("expected touch point inside the image")
+        assertEquals(2640f - 1f, point.first, 1.9f)
+        assertEquals(1080f / 2f, point.second, 1.9f)
     }
 
     @Test fun capturedGestureCanClampAtImageEdge() {
