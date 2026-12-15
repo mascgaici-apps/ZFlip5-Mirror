@@ -49,7 +49,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(12)
+            .version(13)
     }
 
     private val connection = object : ServiceConnection {
