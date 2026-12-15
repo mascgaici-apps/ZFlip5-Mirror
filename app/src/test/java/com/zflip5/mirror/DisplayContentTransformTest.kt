@@ -37,4 +37,39 @@ class DisplayContentTransformTest {
         assertEquals(2639f, mapped.first, 0f)
         assertEquals(1079f, mapped.second, 0f)
     }
+
+    @Test fun surfaceMirrorRotatesNativePortraitBufferIntoLandscapeViewport() {
+        val t = SurfaceMirrorTransform.create(1080, 2640, 2640, 1080, 1, 748, 720)
+        assertEquals(1, t.rotation)
+        assertEquals(748f, t.displayedWidth, 0.01f)
+        assertEquals(306f, t.displayedHeight, 0.01f)
+        assertEquals(0f, t.left, 0.01f)
+        assertEquals(207f, t.top, 0.01f)
+        assertEquals(0f, t.dsdx, 0.0001f)
+        assertEquals(t.scale, t.dtdx, 0.0001f)
+        assertEquals(-t.scale, t.dsdy, 0.0001f)
+        assertEquals(0f, t.dtdy, 0.0001f)
+        assertEquals(748f, t.positionX, 0.01f)
+        assertEquals(207f, t.positionY, 0.01f)
+    }
+
+    @Test fun surfaceMirrorKeepsPortraitBufferUnrotated() {
+        val t = SurfaceMirrorTransform.create(1080, 2640, 1080, 2640, 0, 748, 720)
+        assertEquals(0, t.rotation)
+        assertEquals(294.5454f, t.displayedWidth, 0.02f)
+        assertEquals(720f, t.displayedHeight, 0.01f)
+        assertEquals(t.scale, t.dsdx, 0.0001f)
+        assertEquals(t.scale, t.dtdy, 0.0001f)
+        assertEquals(0f, t.dtdx, 0.0001f)
+        assertEquals(0f, t.dsdy, 0.0001f)
+    }
+
+    @Test fun surfaceMirrorSupportsCounterClockwiseRotation() {
+        val t = SurfaceMirrorTransform.create(1080, 2640, 2640, 1080, 3, 748, 720)
+        assertEquals(3, t.rotation)
+        assertEquals(0f, t.positionX, 0.01f)
+        assertEquals(513f, t.positionY, 0.01f)
+        assertEquals(-t.scale, t.dtdx, 0.0001f)
+        assertEquals(t.scale, t.dsdy, 0.0001f)
+    }
 }
