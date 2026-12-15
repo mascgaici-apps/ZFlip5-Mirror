@@ -212,6 +212,9 @@ class MainActivity : Activity() {
                         appendLine(result)
                         appendLine("切换后系统状态：")
                         appendLine(after)
+                        appendLine()
+                        appendLine("切换后的 DisplayManager 实时枚举：")
+                        appendLine(DisplayInventory(this@MainActivity).buildReport())
                         val committedAfter = Regex("""Committed state:.*?identifier=(\d+)""")
                             .find(after)?.groupValues?.get(1)?.toIntOrNull()
                         val applied = result.startsWith("exit=0\n") && committedAfter == target.id
