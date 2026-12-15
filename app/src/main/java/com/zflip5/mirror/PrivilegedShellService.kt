@@ -12,6 +12,7 @@ import java.io.BufferedWriter
 import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Shizuku UserService. Mirrors logical display 0 into the cover SurfaceView
@@ -37,6 +38,14 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private val touchWriteExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-touch-writer").apply { isDaemon = true } }
     private var touchGeneration = 0L
     @Volatile private var lastTouchResult = "尚未转发触摸"
+    private val coverEventCount = AtomicLong()
+    private val serverAckCount = AtomicLong()
+    private val serverRejectCount = AtomicLong()
+    @Volatile private var serverInfo = "输入进程信息尚未返回"
+    @Volatile private var lastCoverEvent = "尚无外屏触摸事件"
+    @Volatile private var lastServerAck = "尚无输入 ACK"
+    @Volatile private var diagnosticModeArmed = true
+    @Volatile private var activeGestureMode = 0
     @Volatile private var deviceStateOverridden = false
 
     constructor() : super()
@@ -45,6 +54,32 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun getUid(): Int = Process.myUid()
 
     override fun getTouchStatus(): String = lastTouchResult
+
+    override fun getTouchDiagnostics(): String {
+        val inputDump = runCommand("/system/bin/dumpsys", "input")
+        val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
+        val displayDump = runCommand("/system/bin/dumpsys", "display")
+        fun relevant(source: String, patterns: List<String>, limit: Int = 10): String {
+            val found = source.lineSequence().filter { line -> patterns.any { line.contains(it, ignoreCase = true) } }.take(limit).joinToString("\n").take(1800)
+            return found.ifBlank { "未检索到相关字段" }
+        }
+        return buildString {
+            appendLine("ZFlip5-Mirror 触摸诊断")
+            appendLine("Shizuku UID=" + Process.myUid() + " touchPID=" + (touchProcess?.pid() ?: -1) + " alive=" + (touchProcess?.isAlive == true))
+            appendLine("输入服务：" + serverInfo)
+            appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
+            appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
+            appendLine("最近外屏事件：" + lastCoverEvent)
+            appendLine("最近系统ACK：" + lastServerAck)
+            appendLine("最近通道状态：" + lastTouchResult)
+            appendLine("--- dumpsys input ---")
+            appendLine(relevant(inputDump, listOf("Focused", "focus", "displayId=0", "Injection", "Dispatching"), 12))
+            appendLine("--- window display focus ---")
+            appendLine(relevant(windowDump, listOf("Display #0", "mCurrentFocus", "mFocusedApp", "mInputMethodTarget"), 12))
+            appendLine("--- display 0 state ---")
+            appendLine(relevant(displayDump, listOf("DisplayDeviceInfo", "mDisplayId=0", "Display 0", "state=ON", "mState=ON"), 10))
+        }
+    }
 
     override fun startInnerMirror(): String {
         // Keep the inner logical display active while folded; completed cover gestures
@@ -275,13 +310,14 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                         lines.forEach { line ->
                             val fields = line.split('|', limit = 3)
                             if (fields.size == 3 && fields[0] == "ACK") {
-                                lastTouchResult = if (fields[1] == "1") {
-                                    "输入分发器已接受事件（${fields[2]}）；目标应用执行结果未确认"
-                                } else {
-                                    "输入分发器拒绝事件（${fields[2]}）"
-                                }
+                                if (fields[1] == "1") serverAckCount.incrementAndGet() else serverRejectCount.incrementAndGet()
+                                lastServerAck = line
+                                lastTouchResult = if (fields[1] == "1") "系统输入注入成功：" + fields[2] else "系统输入注入失败：" + fields[2]
+                            } else if (line.startsWith("INFO|")) {
+                                serverInfo = line.removePrefix("INFO|")
                             } else {
                                 Log.d("ZFlip5MirrorInput", line)
+                                if (line.startsWith("ERR|")) lastServerAck = line
                             }
                         }
                     }
@@ -295,7 +331,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
     }
 
-    override fun sendTouchEvent(action: Int, x: Float, y: Float): Boolean = synchronized(touchLock) {
+    override fun sendTouchEvent(
+        action: Int, x: Float, y: Float, coverX: Float, coverY: Float,
+        coverWidth: Int, coverHeight: Int
+    ): Boolean = synchronized(touchLock) {
         val kind = when (action) {
             android.view.MotionEvent.ACTION_DOWN -> 'D'
             android.view.MotionEvent.ACTION_MOVE -> 'M'
@@ -304,11 +343,19 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             else -> return@synchronized false
         }
         if (kind == 'D' && !ensureTouchServerLocked()) return@synchronized false
+        if (kind == 'D') activeGestureMode = if (diagnosticModeArmed) 2 else 0
+        coverEventCount.incrementAndGet()
+        lastCoverEvent = "kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
         if (touchWriter == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
             return@synchronized false
         }
-        writeTouchLocked(kind, x, y)
+        val queued = writeTouchLocked(kind, x, y)
+        if (kind == 'U' || kind == 'C') {
+            if (activeGestureMode == 2) diagnosticModeArmed = false
+            activeGestureMode = 0
+        }
+        queued
     }
 
     private fun writeTouchLocked(kind: Char, x: Float, y: Float): Boolean {
@@ -317,7 +364,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             lastTouchResult = "实时输入进程未运行，事件 $kind 未发送"
             return false
         }
-        val line = "$kind 0 0:$x:$y"
+        val line = "$kind 0 0:$x:$y $activeGestureMode"
         val generation = touchGeneration
         return try {
             touchWriteExecutor.execute {
