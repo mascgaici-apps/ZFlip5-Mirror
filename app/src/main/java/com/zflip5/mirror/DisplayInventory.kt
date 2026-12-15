@@ -37,9 +37,12 @@ class DisplayInventory(private val context: Context) {
         display.getRealSize(point)
         val displayContext = runCatching { context.createDisplayContext(display) }.getOrNull()
         val density = displayContext?.resources?.displayMetrics?.densityDpi
+        val uniqueId = runCatching {
+            display.javaClass.getMethod("getUniqueId").invoke(display)?.toString()
+        }.getOrNull()
         appendLine("Display[$index]")
         appendLine("  ID：${display.displayId}")
-        appendLine("  Unique ID：${if (Build.VERSION.SDK_INT >= 29) display.uniqueId else "API 不支持"}")
+        appendLine("  Unique ID：${uniqueId ?: "系统未公开 / 不可读取"}")
         appendLine("  名称：${display.name}")
         appendLine("  状态：${stateName(display.state)} (${display.state})")
         appendLine("  Rotation：${display.rotation}")
