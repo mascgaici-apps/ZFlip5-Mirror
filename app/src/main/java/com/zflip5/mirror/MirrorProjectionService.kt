@@ -76,6 +76,11 @@ class MirrorProjectionService : Service() {
         try {
             val manager = getSystemService(MediaProjectionManager::class.java)
             val mediaProjection = manager.getMediaProjection(resultCode, resultData)
+                ?: run {
+                    Log.e(TAG, "System returned no MediaProjection token")
+                    stopSelf()
+                    return
+                }
             projection = mediaProjection
             val callback = object : MediaProjection.Callback() {
                 override fun onStop() {
