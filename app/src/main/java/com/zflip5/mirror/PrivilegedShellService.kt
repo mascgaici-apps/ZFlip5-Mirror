@@ -10,7 +10,7 @@ import java.util.concurrent.TimeUnit
  * Shizuku UserService. Uses WindowManager's display mirror API to mirror
  * logical display 0 into the cover Activity's SurfaceView on display 1.
  */
-class PrivilegedShellService : IPrivilegedShell.Stub {
+class PrivilegedShellService : IPrivilegedShell.Stub() {
     private var appContext: Context? = null
     private val mirrorLock = Any()
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
@@ -64,7 +64,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val getWm = wmgClass.getDeclaredMethod("getWindowManagerService").apply { isAccessible = true }
             val wm = getWm.invoke(null)
             val iwmClass = Class.forName("android.view.IWindowManager")
-            val mirrorMethod = iwmClass.getMethod("mirrorDisplay", Int::class.javaPrimitiveType, surfaceClass)
+            val mirrorMethod = iwmClass.getMethod("mirrorDisplay", Int::class.javaPrimitiveType!!, surfaceClass)
                 .apply { isAccessible = true }
             val created = mirrorMethod.invoke(wm, SOURCE_DISPLAY_ID, mirrorSurface) as? Boolean ?: false
             if (!created) return@synchronized "错误：系统拒绝创建内屏画面镜像。"
@@ -73,7 +73,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
             val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
             transactionClass.getMethod("reparent", surfaceClass, surfaceClass).invoke(transaction, mirrorSurface, hostSurface)
-            transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
+            transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType!!).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
 
             val sourceMode = sourceDisplay.mode
             val sourceWidth = sourceMode.physicalWidth
@@ -81,7 +81,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val scale = minOf(hostWidth.toFloat() / sourceWidth, hostHeight.toFloat() / sourceHeight)
             val x = (hostWidth - sourceWidth * scale) / 2f
             val y = (hostHeight - sourceHeight * scale) / 2f
-            transactionClass.getMethod("setScale", surfaceClass, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+            transactionClass.getMethod("setScale", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
                 .invoke(transaction, mirrorSurface, scale, scale)
             transactionClass.getMethod("setPosition", surfaceClass, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
                 .invoke(transaction, mirrorSurface, x, y)
