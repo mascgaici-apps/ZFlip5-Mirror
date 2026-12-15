@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">将外屏触摸坐标映射并转发到内屏显示器。启用后会接管外屏触摸输入；关闭服务即可恢复原状。</string>
+</resources>
