@@ -131,7 +131,7 @@ class MainActivity : Activity() {
 
             val candidates = SupportedDeviceState.parse(states).filter { it.isUnfoldedCandidate }
             var stateReady = false
-            if (states.startsWith("exit=0\\n") && candidates.size == 1) {
+            if (states.startsWith("exit=0\n") && candidates.size == 1) {
                 val target = candidates.single()
                 val snapshot = DeviceStateSnapshot.parse(current, target.id)
                 if (snapshot.committedStateId != null) {
@@ -145,8 +145,8 @@ class MainActivity : Activity() {
                         val changed = privileged.execute("cmd device_state state ${target.id}")
                         Thread.sleep(1600)
                         val after = privileged.execute("cmd device_state state")
-                        stateReady = changed.startsWith("exit=0\\n") &&
-                            Regex("""Committed state:.*?identifier=(\\d+)""")
+                        stateReady = changed.startsWith("exit=0\n") &&
+                            Regex("""Committed state:.*?identifier=(\d+)""")
                                 .find(after)?.groupValues?.get(1)?.toIntOrNull() == target.id
                         log.appendLine("\n请求系统进入展开显示状态：${target.name} (ID ${target.id})")
                         log.appendLine("切换命令：\n$changed")
@@ -170,17 +170,17 @@ class MainActivity : Activity() {
 
             val physical = privileged.execute("dumpsys SurfaceFlinger --display-id")
             log.appendLine("\nSurfaceFlinger 物理显示器：\n$physical")
-            val ids = Regex("""(?m)^\\s*Display\\s+(\\d+)\\b""")
+            val ids = Regex("""(?m)^\s*Display\s+(\d+)\b""")
                 .findAll(physical)
                 .mapNotNull { it.groupValues[1].toLongOrNull() }
                 .distinct()
                 .toList()
 
-            if (stateReady && physical.startsWith("exit=0\\n") && ids.size >= 2) {
+            if (stateReady && physical.startsWith("exit=0\n") && ids.size >= 2) {
                 val source = ids[0]
                 val target = ids[1]
                 val mirror = privileged.execute("service call SurfaceFlinger 1044 i64 0 i64 $source i64 $target")
-                val accepted = mirror.startsWith("exit=0\\n") && !mirror.contains("SecurityException", true)
+                val accepted = mirror.startsWith("exit=0\n") && !mirror.contains("SecurityException", true)
                 val prefs = getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
                 if (accepted) prefs.edit().putLong("target_display_id", target).apply()
                 else prefs.edit().remove("target_display_id").apply()
