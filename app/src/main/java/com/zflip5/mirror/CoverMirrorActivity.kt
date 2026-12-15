@@ -2,6 +2,8 @@ package com.zflip5.mirror
 
 import android.app.Activity
 import android.content.ComponentName
+import android.content.res.Configuration
+import android.hardware.display.DisplayManager
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -27,6 +29,14 @@ class CoverMirrorActivity : Activity() {
     private lateinit var surfaceView: SurfaceView
     private lateinit var statusView: TextView
     private val handler = Handler(Looper.getMainLooper())
+    private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
+    private val sourceDisplayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) refreshMirrorForRotation()
+        }
+    }
     private var remote: IPrivilegedShell? = null
     private var bindingRequested = false
     private var surfaceReady = false
@@ -94,9 +104,30 @@ class CoverMirrorActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { displayManager.registerDisplayListener(sourceDisplayListener, handler) }
         val decor = window.peekDecorView()
         if (decor != null) decor.post { hideSystemBars() }
         scheduleAttach()
+    }
+
+    override fun onPause() {
+        runCatching { displayManager.unregisterDisplayListener(sourceDisplayListener) }
+        super.onPause()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        refreshMirrorForRotation()
+    }
+
+    /** Rebuild the mirrored layer when the inner display changes orientation or geometry. */
+    private fun refreshMirrorForRotation() {
+        if (isFinishing || isDestroyed) return
+        attached = false
+        touchActive = false
+        touchTransform = null
+        handler.removeCallbacks(retry)
+        handler.postDelayed(retry, 180L)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
