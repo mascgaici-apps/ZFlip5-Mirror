@@ -3,9 +3,11 @@ package com.zflip5.mirror
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.provider.Settings
 import android.os.IBinder
 import android.view.Gravity
 import android.widget.Button
@@ -80,6 +82,13 @@ class MainActivity : Activity() {
             text = "恢复进入前的设备状态"
             setOnClickListener { restorePreviousDeviceState() }
         }
+
+        val touchForward = Button(this).apply {
+            text = "配置外屏触控转发（辅助功能）"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }
         report = TextView(this).apply {
             textSize = 13f
             setTextIsSelectable(true)
@@ -95,6 +104,7 @@ class MainActivity : Activity() {
             addView(unfold, LinearLayout.LayoutParams(-1, -2))
             addView(mirror, LinearLayout.LayoutParams(-1, -2))
             addView(stopMirror, LinearLayout.LayoutParams(-1, -2))
+            addView(touchForward, LinearLayout.LayoutParams(-1, -2))
             addView(restore, LinearLayout.LayoutParams(-1, -2))
             addView(report, LinearLayout.LayoutParams(-1, -2))
         }
