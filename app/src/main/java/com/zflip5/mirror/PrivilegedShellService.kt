@@ -5,6 +5,9 @@ import android.hardware.display.DisplayManager
 import android.os.Process
 import android.util.Log
 import android.view.SurfaceControl
+import android.util.DisplayMetrics
+import kotlin.math.hypot
+import kotlin.math.roundToInt
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
@@ -20,6 +23,14 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
     private val touchLock = Any()
     private var coverPointerActive = false
+    private val touchReplayExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-input-replay").apply { isDaemon = true } }
+    private var replayGestureActive = false
+    private var replayDownX = 0f
+    private var replayDownY = 0f
+    private var replayLastX = 0f
+    private var replayLastY = 0f
+    private var replayDownTime = 0L
+    private var replayGeneration = 0L
     private var touchProcess: java.lang.Process? = null
     private var touchWriter: BufferedWriter? = null
     // Match OpenCover's input path: one ordered writer, with no per-event Binder wait.
@@ -36,8 +47,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun getTouchStatus(): String = lastTouchResult
 
     override fun startInnerMirror(): String {
-        // Keep the inner logical display active while folded; input is injected by a
-        // dedicated Shizuku-shell app_process into Display 0.
+        // Keep the inner logical display active while folded; completed cover gestures
+        // are replayed with the platform input command onto Display 0.
         val state = runCommand("/system/bin/cmd", "device_state", "state", "4")
         deviceStateOverridden = state.startsWith("exit=0")
         val enable = runCommand("/system/bin/cmd", "display", "enable-display", COVER_DISPLAY_ID)
@@ -52,7 +63,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         )
         try { Thread.sleep(650L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
 
-        val touch = startTouchServer()
+        val touch = "系统 input -d 0 手势回放通道就绪"
         val launch = runCommand("/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
             "-a", ACTION_SHOW, "-n", COVER_COMPONENT)
         val focus = runCommand("/system/bin/dumpsys", "window", "displays")
@@ -124,7 +135,11 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             }
         }
 
-    /** Enqueue live cover coordinates; the dedicated shell process injects them asynchronously in order. */
+    /**
+     * Record one cover stroke and replay it with Android's shell input command.
+     * The platform command chooses a real touchscreen device and waits for input dispatch.
+     * Tap, long-press and straight drag/swipe are replayed after ACTION_UP.
+     */
     override fun injectCoverTouch(
         action: Int, x: Float, y: Float, downTime: Long, eventTime: Long,
         hostWidth: Int, hostHeight: Int
@@ -134,49 +149,92 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(SOURCE_DISPLAY_ID)
             ?: return@synchronized false
         val mode = display.mode
-        val sourceWidth = mode.physicalWidth
-        val sourceHeight = mode.physicalHeight
-        if (sourceWidth <= 0 || sourceHeight <= 0) return@synchronized false
+        val physicalWidth = mode.physicalWidth
+        val physicalHeight = mode.physicalHeight
+        if (physicalWidth <= 0 || physicalHeight <= 0) return@synchronized false
 
-        val scale = minOf(hostWidth.toFloat() / sourceWidth, hostHeight.toFloat() / sourceHeight)
-        val offsetX = (hostWidth - sourceWidth * scale) / 2f
-        val offsetY = (hostHeight - sourceHeight * scale) / 2f
+        // The mirror layer uses physical mode pixels; shell input uses logical display coordinates.
+        val metrics = DisplayMetrics()
+        runCatching { display.getRealMetrics(metrics) }
+        val logicalWidth = metrics.widthPixels.takeIf { it > 0 } ?: physicalWidth
+        val logicalHeight = metrics.heightPixels.takeIf { it > 0 } ?: physicalHeight
+        val scale = minOf(hostWidth.toFloat() / physicalWidth, hostHeight.toFloat() / physicalHeight)
+        val offsetX = (hostWidth - physicalWidth * scale) / 2f
+        val offsetY = (hostHeight - physicalHeight * scale) / 2f
         val rawX = (x - offsetX) / scale
         val rawY = (y - offsetY) / scale
-        val px = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
-        val py = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
+        if (action == android.view.MotionEvent.ACTION_DOWN &&
+            (rawX < 0f || rawY < 0f || rawX >= physicalWidth || rawY >= physicalHeight)
+        ) {
+            replayGestureActive = false
+            return@synchronized false
+        }
+        val physicalX = rawX.coerceIn(0f, (physicalWidth - 1).toFloat())
+        val physicalY = rawY.coerceIn(0f, (physicalHeight - 1).toFloat())
+        val inputX = (physicalX * logicalWidth / physicalWidth).coerceIn(0f, (logicalWidth - 1).toFloat())
+        val inputY = (physicalY * logicalHeight / physicalHeight).coerceIn(0f, (logicalHeight - 1).toFloat())
 
-        var accepted = true
         when (action) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                if (rawX < 0f || rawY < 0f || rawX >= sourceWidth || rawY >= sourceHeight) {
-                    coverPointerActive = false
-                    return@synchronized false
-                }
-                if (!ensureTouchServerLocked()) return@synchronized false
-                coverPointerActive = writeTouchLocked('D', px, py)
-                accepted = coverPointerActive
+                replayGestureActive = true
+                replayDownX = inputX
+                replayDownY = inputY
+                replayLastX = inputX
+                replayLastY = inputY
+                replayDownTime = if (downTime > 0L) downTime else eventTime
+                true
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                if (!coverPointerActive) return@synchronized false
-                if (!ensureTouchServerLocked()) return@synchronized false
-                accepted = writeTouchLocked('M', px, py)
-                if (!accepted) coverPointerActive = false
+                if (!replayGestureActive) return@synchronized false
+                replayLastX = inputX
+                replayLastY = inputY
+                true
             }
             android.view.MotionEvent.ACTION_UP -> {
-                if (!coverPointerActive) return@synchronized false
-                accepted = writeTouchLocked('U', px, py)
-                coverPointerActive = false
+                if (!replayGestureActive) return@synchronized false
+                replayLastX = inputX
+                replayLastY = inputY
+                replayGestureActive = false
+                val x1 = replayDownX.roundToInt()
+                val y1 = replayDownY.roundToInt()
+                val x2 = replayLastX.roundToInt()
+                val y2 = replayLastY.roundToInt()
+                val duration = (eventTime - replayDownTime).coerceIn(1L, 60_000L)
+                val distance = hypot(replayLastX - replayDownX, replayLastY - replayDownY)
+                val isTap = distance < 14f && duration < 500L
+                val generation = replayGeneration
+                try {
+                    touchReplayExecutor.execute {
+                        if (generation != replayGeneration) return@execute
+                        val result = if (isTap) {
+                            runCommand("/system/bin/input", "-d", SOURCE_DISPLAY_ID.toString(), "tap", x2.toString(), y2.toString())
+                        } else {
+                            val replayDuration = duration.coerceAtLeast(80L)
+                            runCommand(
+                                "/system/bin/input", "-d", SOURCE_DISPLAY_ID.toString(), "swipe",
+                                x1.toString(), y1.toString(), x2.toString(), y2.toString(), replayDuration.toString()
+                            )
+                        }
+                        lastTouchResult = if (result.startsWith("exit=0")) {
+                            if (isTap) "Inner display tap executed" else "Inner display swipe/long-press executed"
+                        } else {
+                            "Inner display input command failed: ${result.take(240)}"
+                        }
+                        Log.i("ZFlip5MirrorInput", lastTouchResult)
+                    }
+                    true
+                } catch (t: Throwable) {
+                    lastTouchResult = "Touch replay queue failed: ${t.javaClass.simpleName}: ${t.message}"
+                    false
+                }
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
-                if (coverPointerActive) accepted = writeTouchLocked('C', px, py)
-                coverPointerActive = false
+                replayGestureActive = false
+                true
             }
-            else -> return@synchronized false
+            else -> false
         }
-        accepted
     }
-
     /**
      * Start a persistent app_process running as Shizuku's shell identity.
      * This mirrors OpenCover's proven path: construct real MotionEvents and inject
@@ -271,6 +329,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun stopTouchServerLocked() {
         touchGeneration++
+        replayGeneration++
+        replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
         runCatching { touchProcess?.destroy() }
