@@ -321,8 +321,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 18
-        private const val APP_VERSION = "1.5.18-touch-diagnostics"
+        private const val USER_SERVICE_VERSION = 19
+        private const val APP_VERSION = "1.5.19-touch-rotation-fix"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
