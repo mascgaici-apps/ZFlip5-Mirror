@@ -83,7 +83,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val y = (hostHeight - sourceHeight * scale) / 2f
             transactionClass.getMethod("setScale", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
                 .invoke(transaction, mirrorSurface, scale, scale)
-            transactionClass.getMethod("setPosition", surfaceClass, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+            transactionClass.getMethod("setPosition", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
                 .invoke(transaction, mirrorSurface, x, y)
             transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
             transactionClass.getMethod("apply").invoke(transaction)
