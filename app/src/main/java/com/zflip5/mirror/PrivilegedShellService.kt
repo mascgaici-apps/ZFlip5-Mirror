@@ -46,6 +46,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var lastServerAck = "尚无输入 ACK"
     @Volatile private var firstServerAck = "尚无首个输入 ACK"
     @Volatile private var touchMappingInfo = "尚无坐标映射信息"
+    @Volatile private var mirrorTransformInfo = "尚无镜像变换信息"
     @Volatile private var diagnosticModeArmed = true
     @Volatile private var activeGestureMode = 0
     @Volatile private var deviceStateOverridden = false
@@ -98,6 +99,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine("输入服务：" + serverInfo)
             appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
+            appendLine("镜像变换参数：" + mirrorTransformInfo)
             appendLine("坐标映射参数：" + touchMappingInfo)
             appendLine("首个系统 ACK：" + firstServerAck)
             appendLine("最近外屏事件：" + lastCoverEvent)
@@ -197,6 +199,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     bufferWidth, bufferHeight, logicalWidth, logicalHeight,
                     viewportOrientation, hostWidth, hostHeight
                 )
+                mirrorTransformInfo = "buffer=${bufferWidth}x${bufferHeight} viewport=${logicalWidth}x${logicalHeight} orientation=${viewportOrientation} rotation=${transform.rotation * 90} host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}x${"%.1f".format(java.util.Locale.US, transform.displayedHeight)} matrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] pos=(${transform.positionX},${transform.positionY})"
                 val setMatrix = transactionClass.getMethod(
                     "setMatrix", surfaceClass,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
