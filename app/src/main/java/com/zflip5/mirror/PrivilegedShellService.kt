@@ -48,5 +48,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             command == "dumpsys window displays" ||
             command == "dumpsys SurfaceFlinger --display-id" ||
             command == "dumpsys input" ||
+            command == "dumpsys device_state" ||
+            command == "dumpsys usb" ||
+            command == "dumpsys SurfaceFlinger --list" ||
+            command == "cmd display help" ||
             command == "id"
 }
