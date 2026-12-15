@@ -70,7 +70,7 @@ jobs:
             line ~ /^Alias name: / { alias=substr(line, index(line, ": ") + 2) }
             line ~ /^Entry type: PrivateKeyEntry/ { private_entry=1; next }
             line ~ /^Entry type:/ { private_entry=0 }
-            line ~ /^SHA256: / && private_entry {
+            line ~ /^SHA-?256: / && private_entry {
               fingerprint=substr(line, index(line, ": ") + 2)
               gsub(/:/, "", fingerprint)
               gsub(/[ \\t]/, "", fingerprint)
