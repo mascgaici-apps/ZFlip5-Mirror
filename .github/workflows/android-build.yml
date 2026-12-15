@@ -1,5 +1,5 @@
 name: Android signed build
-# Build the live accessibility touch routing revision.
+# Build the MediaProjection + live accessibility mirror architecture.
 
 on:
   push:
@@ -125,12 +125,14 @@ jobs:
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
           grep -q "MirrorTouchAccessibilityService" "$RUNNER_TEMP/manifest.txt"
-          echo "Verified final APK registers MirrorTouchAccessibilityService in AndroidManifest.xml."
+          grep -q "MirrorProjectionService" "$RUNNER_TEMP/manifest.txt"
+          grep -q "FOREGROUND_SERVICE_MEDIA_PROJECTION" "$RUNNER_TEMP/manifest.txt"
+          echo "Verified accessibility input and MediaProjection foreground services in final APK manifest."
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.14-live-accessibility-signed-update-v54
+          name: ZFlip5-Mirror-1.5.15-mediaprojection-signed-update-v55
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
