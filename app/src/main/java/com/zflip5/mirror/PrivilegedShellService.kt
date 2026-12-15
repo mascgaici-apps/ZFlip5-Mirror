@@ -30,7 +30,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var replayLastX = 0f
     private var replayLastY = 0f
     private var replayDownTime = 0L
-    private var replayGeneration = 0L
+    @Volatile private var replayGeneration = 0L
     private var touchProcess: java.lang.Process? = null
     private var touchWriter: BufferedWriter? = null
     // Match OpenCover's input path: one ordered writer, with no per-event Binder wait.
@@ -200,7 +200,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 val x2 = replayLastX.roundToInt()
                 val y2 = replayLastY.roundToInt()
                 val duration = (eventTime - replayDownTime).coerceIn(1L, 60_000L)
-                val distance = hypot(replayLastX - replayDownX, replayLastY - replayDownY)
+                val distance = hypot((replayLastX - replayDownX).toDouble(), (replayLastY - replayDownY).toDouble()).toFloat()
                 val isTap = distance < 14f && duration < 500L
                 val generation = replayGeneration
                 try {
