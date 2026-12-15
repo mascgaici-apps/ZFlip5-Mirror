@@ -38,7 +38,7 @@
 - 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID / 合成层、InputManager viewport、DeviceStateManager 内部状态、USB/Type-C 连接状态、cmd display 帮助、screenrecord 与 screencap 的显示选择参数，用于分析逻辑显示器到物理屏幕的映射、触控路由与有线视频能力。
 - 本版本修复了 DeviceStateManager 与 Display.uniqueId 对非公开 SDK API 的直接编译引用，改为反射探测并允许缺失。
 - 外屏触控转发改用 Android 13+ 的 TouchInteractionController：按逻辑显示器 ID 单独注册面积较小的外屏控制器，普通触摸默认请求系统继续处理；只有用户显式开启映射模式、且本应用记录了镜像目标时，才将单指触摸按等比居中区域映射到较大的内屏。停止镜像会自动关闭映射。该路径基于公开 API，但仍需在三星 One UI 7/8.5 真机验证；当前仅支持单指手势；触摸坐标转换已抽离为 fit-center 映射器，并增加 Z Flip5 外屏 748×720 到内屏 1080×2640 的单元测试。遇到多指手势时不注入残缺的单指动作，而是清理当前手势并委派系统。显示器旋转发生变化时会重建控制器；若内外屏旋转角度不一致则拒绝注册触控转发，避免错误坐标操作。旋转角度不一致时的坐标变换、多指转发尚未实现。
-- 1.4.5 的 Kotlin 源码预编译已通过。1.4.6 新增坐标映射单元测试并已加入 CI；完整签名构建仍被仓库中旧证书指纹校验值阻断，尚未产出可安装 APK。SurfaceFlinger 镜像事务是否被三星固件接受、是否实际把内屏画面送到外屏，仍需设备运行验证。
+- 1.4.5 的 Kotlin 源码预编译已通过。1.4.6 新增坐标映射单元测试并已加入 CI；签名校验已改为使用历史 1.3.1 成功构建所验证的组织证书指纹 551159e9…；后续构建将再次核验签名并运行坐标映射单元测试。SurfaceFlinger 镜像事务是否被三星固件接受、是否实际把内屏画面送到外屏，仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
 
