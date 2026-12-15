@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="accessibility_service_description">外屏触控映射仅在用户主动开启且本应用记录了镜像目标时生效；服务只绑定面积较小的外屏控制器，其他触摸交还系统。当前为实验功能，需在三星设备验证。</string>
+    <string name="mirror_accessibility_service_label">Z Flip5 Mirror 外屏触控</string>
+    <string name="mirror_accessibility_service_description">将 Z Flip5 外屏上的触摸手势映射到内屏显示。仅在用户主动启动镜像时使用，不读取屏幕文字或窗口内容。</string>
 </resources>
