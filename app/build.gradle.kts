@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 39
-        versionName = "1.4.9-crash-diagnostics"
+        versionCode = 40
+        versionName = "1.5.0-surfacecontrol-cover-mirror"
     }
 
     buildFeatures {
