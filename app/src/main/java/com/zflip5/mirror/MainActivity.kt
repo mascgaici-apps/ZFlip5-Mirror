@@ -84,9 +84,16 @@ class MainActivity : Activity() {
         }
 
         val touchForward = Button(this).apply {
-            text = "配置外屏触控转发（辅助功能）"
+            text = "外屏触控转发（安全性验证中）"
             setOnClickListener {
-                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("暂不启用触控接管")
+                    .setMessage(
+                        "Android 14+ 的无障碍 MotionEvent 订阅会把所订阅的触摸事件交给服务处理，而不是继续传给系统；公开接口又不能按内屏/外屏分别订阅。当前若直接启用，可能导致两块屏的触摸失效。\n\n" +
+                            "因此本版本暂不接管触摸。待找到并验证可按物理显示器区分的输入路由方式后，再开放此功能。"
+                    )
+                    .setPositiveButton("知道了", null)
+                    .show()
             }
         }
         report = TextView(this).apply {
