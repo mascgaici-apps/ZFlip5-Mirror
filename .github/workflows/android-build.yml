@@ -43,6 +43,9 @@ jobs:
         with:
           gradle-version: "8.11.1"
 
+      - name: Compile release Kotlin sources
+        run: gradle --no-daemon :app:compileReleaseKotlin
+
       - name: Prepare organization signing key
         shell: bash
         run: |
@@ -79,6 +82,7 @@ jobs:
               -storepass "$SIGNING_STORE_PASSWORD" -file "$CERT_FILE" >/dev/null
             ACTUAL="$(openssl x509 -inform DER -in "$CERT_FILE" -noout -fingerprint -sha256 \
               | sed 's/^[^=]*=//' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
+            echo "Alias '$ALIAS' certificate SHA-256: $ACTUAL"
             if [ "$ACTUAL" = "$EXPECTED" ]; then
               MATCH="$ALIAS"
               MATCH_COUNT=$((MATCH_COUNT + 1))
