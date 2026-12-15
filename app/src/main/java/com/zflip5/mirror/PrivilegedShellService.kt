@@ -18,7 +18,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
     private val touchLock = Any()
     private var coverPointerActive = false
-    private var touchProcess: Process? = null
+    private var touchProcess: java.lang.Process? = null
     private var touchWriter: BufferedWriter? = null
     @Volatile private var lastTouchResult = "尚未转发触摸"
     @Volatile private var deviceStateOverridden = false
