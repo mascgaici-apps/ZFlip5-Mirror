@@ -6,6 +6,7 @@ import android.graphics.Path
 import android.os.SystemClock
 import android.view.Display
 import android.view.MotionEvent
+import android.view.accessibility.AccessibilityEvent
 
 /**
  * Single-finger fallback for mirror input. Explicitly targets the inner logical display,
@@ -16,6 +17,8 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
         super.onServiceConnected()
         instance = this
     }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() {
         LiveTouch.cancel(this)
@@ -110,7 +113,7 @@ private object LiveTouch {
         busy = true
         val builder = GestureDescription.Builder().addStroke(nextStroke)
         builder.setDisplayId(Display.DEFAULT_DISPLAY)
-        val accepted = service.dispatchGesture(builder.build(), object : GestureResultCallback() {
+        val accepted = service.dispatchGesture(builder.build(), object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
                 busy = false
                 if (willContinue) next(service) else stroke = null
