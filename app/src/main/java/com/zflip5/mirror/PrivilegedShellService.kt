@@ -131,10 +131,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 .invoke(event, SOURCE_DISPLAY_ID)
             val serviceManager = Class.forName("android.os.ServiceManager")
             val getService = serviceManager.getDeclaredMethod("getService", String::class.java).apply { isAccessible = true }
-            val binder = getService.invoke(null, "input") as? android.os.IBinder ?: return@synchronized false
+            val binder = getService.invoke(null, "input") as? android.os.IBinder ?: throw IllegalStateException("Input service unavailable")
             val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
             val asInterface = stub.getMethod("asInterface", android.os.IBinder::class.java)
-            val inputManager = asInterface.invoke(null, binder) ?: return@synchronized false
+            val inputManager = asInterface.invoke(null, binder) ?: throw IllegalStateException("Input manager unavailable")
             val inputInterface = Class.forName("android.hardware.input.IInputManager")
             val inject = inputInterface.getMethod("injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
             (inject.invoke(inputManager, event, INJECT_ASYNC) as? Boolean) == true
