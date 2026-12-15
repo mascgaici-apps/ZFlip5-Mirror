@@ -149,6 +149,10 @@ class MainActivity : Activity() {
             val displayDump = shell.execute("dumpsys display")
             val surfaceFlinger = shell.execute("dumpsys SurfaceFlinger --display-id")
             val inputDump = shell.execute("dumpsys input")
+            val deviceStateDump = shell.execute("dumpsys device_state")
+            val usbDump = shell.execute("dumpsys usb")
+            val displayShellHelp = shell.execute("cmd display help")
+            val surfaceFlingerLayers = shell.execute("dumpsys SurfaceFlinger --list")
             runOnUiThread {
                 report.text = buildString {
                     append(DisplayInventory(this@MainActivity).buildReport())
@@ -175,6 +179,14 @@ class MainActivity : Activity() {
                     appendLine(surfaceFlinger)
                     appendLine("InputManager 触控设备与 Display viewport：")
                     appendLine(inputDump)
+                    appendLine("DeviceStateManager 内部状态：")
+                    appendLine(deviceStateDump)
+                    appendLine("USB / Type-C 当前连接与角色：")
+                    appendLine(usbDump)
+                    appendLine("系统 cmd display 支持的命令：")
+                    appendLine(displayShellHelp)
+                    appendLine("SurfaceFlinger 合成层列表：")
+                    appendLine(surfaceFlingerLayers)
                     appendLine()
                     appendLine("本次只读取并保存参数，没有修改显示设置。")
                 }
@@ -218,6 +230,9 @@ class MainActivity : Activity() {
                 val windowDump = shell.execute("dumpsys window displays")
                 val surfaceFlinger = shell.execute("dumpsys SurfaceFlinger --display-id")
                 val inputDump = shell.execute("dumpsys input")
+                val deviceStateDump = shell.execute("dumpsys device_state")
+                val usbDump = shell.execute("dumpsys usb")
+                val displayShellHelp = shell.execute("cmd display help")
                 runOnUiThread {
                     report.text = buildString {
                         appendLine("展开状态切换结果")
@@ -237,6 +252,12 @@ class MainActivity : Activity() {
                         appendLine(surfaceFlinger)
                         appendLine("InputManager 触控设备与 Display viewport：")
                         appendLine(inputDump)
+                        appendLine("DeviceStateManager 内部状态：")
+                        appendLine(deviceStateDump)
+                        appendLine("USB / Type-C 当前连接与角色：")
+                        appendLine(usbDump)
+                        appendLine("系统 cmd display 支持的命令：")
+                        appendLine(displayShellHelp)
                         val committedAfter = Regex("""Committed state:.*?identifier=(\d+)""")
                             .find(after)?.groupValues?.get(1)?.toIntOrNull()
                         val applied = result.startsWith("exit=0\n") && committedAfter == target.id
