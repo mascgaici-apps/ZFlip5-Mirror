@@ -12,7 +12,7 @@ data class DisplayOverrideSnapshot(
 ) {
     fun restoreCommands(): List<String> {
         // Never offer a reset when either read failed: that could erase a user's pre-existing override.
-        if (!sizeOutput.startsWith("exit=0\\n") || !densityOutput.startsWith("exit=0\\n")) {
+        if (!sizeOutput.startsWith("exit=0\n") || !densityOutput.startsWith("exit=0\n")) {
             return emptyList()
         }
         val size = Regex("""(?im)^Override size:\s*(\d+)x(\d+)""").find(sizeOutput)
