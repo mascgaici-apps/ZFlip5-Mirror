@@ -40,3 +40,92 @@ data class DisplayContentTransform(
         }
     }
 }
+
+/**
+ * SurfaceControl mirrorDisplay mirrors the source display's layer tree in the
+ * panel's native buffer orientation. InputDispatcher's viewport may already be
+ * rotated. This transform explicitly rotates that native buffer first, then
+ * fit-centers the resulting logical image on the cover.
+ */
+data class SurfaceMirrorTransform(
+    val bufferWidth: Int,
+    val bufferHeight: Int,
+    val logicalWidth: Int,
+    val logicalHeight: Int,
+    val rotation: Int,
+    val scale: Float,
+    val left: Float,
+    val top: Float,
+    val dsdx: Float,
+    val dtdx: Float,
+    val dsdy: Float,
+    val dtdy: Float,
+    val positionX: Float,
+    val positionY: Float
+) {
+    val displayedWidth: Float get() = logicalWidth * scale
+    val displayedHeight: Float get() = logicalHeight * scale
+
+    companion object {
+        fun create(
+            bufferWidth: Int,
+            bufferHeight: Int,
+            logicalWidth: Int,
+            logicalHeight: Int,
+            rotation: Int,
+            hostWidth: Int,
+            hostHeight: Int
+        ): SurfaceMirrorTransform {
+            require(bufferWidth > 0 && bufferHeight > 0 && logicalWidth > 0 && logicalHeight > 0)
+            require(hostWidth > 0 && hostHeight > 0)
+            require(rotation in 0..3)
+
+            val swapped = (bufferWidth > bufferHeight) != (logicalWidth > logicalHeight)
+            val effectiveRotation = when {
+                swapped && rotation == 1 -> 1
+                swapped && rotation == 3 -> 3
+                swapped -> 1
+                rotation == 2 -> 2
+                else -> 0
+            }
+            val scale = minOf(hostWidth.toFloat() / logicalWidth, hostHeight.toFloat() / logicalHeight)
+            val left = (hostWidth - logicalWidth * scale) / 2f
+            val top = (hostHeight - logicalHeight * scale) / 2f
+
+            val dsdx: Float
+            val dtdx: Float
+            val dsdy: Float
+            val dtdy: Float
+            val positionX: Float
+            val positionY: Float
+            when (effectiveRotation) {
+                // Android ROTATION_90: clockwise native-buffer rotation.
+                1 -> {
+                    dsdx = 0f; dtdx = scale; dsdy = -scale; dtdy = 0f
+                    positionX = left + bufferHeight * scale
+                    positionY = top
+                }
+                // Android ROTATION_270: counter-clockwise native-buffer rotation.
+                3 -> {
+                    dsdx = 0f; dtdx = -scale; dsdy = scale; dtdy = 0f
+                    positionX = left
+                    positionY = top + bufferWidth * scale
+                }
+                2 -> {
+                    dsdx = -scale; dtdx = 0f; dsdy = 0f; dtdy = -scale
+                    positionX = left + bufferWidth * scale
+                    positionY = top + bufferHeight * scale
+                }
+                else -> {
+                    dsdx = scale; dtdx = 0f; dsdy = 0f; dtdy = scale
+                    positionX = left
+                    positionY = top
+                }
+            }
+            return SurfaceMirrorTransform(
+                bufferWidth, bufferHeight, logicalWidth, logicalHeight, effectiveRotation,
+                scale, left, top, dsdx, dtdx, dsdy, dtdy, positionX, positionY
+            )
+        }
+    }
+}
