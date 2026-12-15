@@ -84,16 +84,40 @@ class MainActivity : Activity() {
         }
 
         val touchForward = Button(this).apply {
-            text = "外屏触控转发（安全性验证中）"
+            text = "配置/启停外屏触控映射"
             setOnClickListener {
-                AlertDialog.Builder(this@MainActivity)
-                    .setTitle("暂不启用触控接管")
-                    .setMessage(
-                        "Android 14+ 的无障碍 MotionEvent 订阅会把所订阅的触摸事件交给服务处理，而不是继续传给系统；公开接口又不能按内屏/外屏分别订阅。当前若直接启用，可能导致两块屏的触摸失效。\n\n" +
-                            "因此本版本暂不接管触摸。待找到并验证可按物理显示器区分的输入路由方式后，再开放此功能。"
-                    )
-                    .setPositiveButton("知道了", null)
-                    .show()
+                val component = ComponentName(this@MainActivity, CoverTouchForwarderService::class.java)
+                val enabled = Settings.Secure.getString(
+                    contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+                )?.split(':')?.any { ComponentName.unflattenFromString(it) == component } == true
+
+                if (!enabled) {
+                    AlertDialog.Builder(this@MainActivity)
+                        .setTitle("先启用外屏触控服务")
+                        .setMessage("请在无障碍设置中启用 Z Flip5 Mirror 服务。服务使用按逻辑显示器绑定的触控控制器，只注册面积较小的外屏；未开启映射模式时会把触摸交还系统。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("打开设置") { _, _ ->
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        }
+                        .show()
+                } else {
+                    val mirrorTarget = getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
+                        .getLong("target_display_id", Long.MIN_VALUE)
+                    if (mirrorTarget == Long.MIN_VALUE) {
+                        AlertDialog.Builder(this@MainActivity)
+                            .setTitle("尚无镜像目标")
+                            .setMessage("请先尝试建立物理屏幕镜像，并确认外屏确实显示了内屏画面，再开启触控映射。")
+                            .setPositiveButton("知道了", null)
+                            .show()
+                    } else {
+                        val prefs = getSharedPreferences("cover_touch", MODE_PRIVATE)
+                        val active = !prefs.getBoolean("forwarding_active", false)
+                        prefs.edit().putBoolean("forwarding_active", active).apply()
+                        text = if (active) "停用外屏触控映射" else "启用外屏触控映射"
+                        report.append("\n\n外屏触控映射：${if (active) "已开启（实验）" else "已停用"}。")
+                    }
+                }
             }
         }
         report = TextView(this).apply {
@@ -365,9 +389,17 @@ class MainActivity : Activity() {
                         Thread {
                             val command = "service call SurfaceFlinger 1044 i64 0 i64 $source i64 $target"
                             val result = shell.execute(command)
-                            // Keep the destination ID so the stop action can target only this mirror.
-                            getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
-                                .edit().putLong("target_display_id", target).apply()
+                            // Persist a mirror target only when the request was accepted by the shell.
+                            val mirrorRequestAccepted = result.startsWith("exit=0\\n") &&
+                                !result.contains("SecurityException", true)
+                            val mirrorPrefs = getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
+                            if (mirrorRequestAccepted) {
+                                mirrorPrefs.edit().putLong("target_display_id", target).apply()
+                            } else {
+                                mirrorPrefs.edit().remove("target_display_id").apply()
+                            }
+                            getSharedPreferences("cover_touch", MODE_PRIVATE)
+                                .edit().putBoolean("forwarding_active", false).apply()
                             Thread.sleep(900)
                             val after = shell.execute("dumpsys SurfaceFlinger --display-id")
                             runOnUiThread {
@@ -404,6 +436,8 @@ class MainActivity : Activity() {
         if (target == Long.MIN_VALUE) {
             return appendMessage("没有本应用记录的镜像目标显示器 ID。为避免误关闭系统或其他应用建立的镜像，本次不执行全局停止命令。")
         }
+        getSharedPreferences("cover_touch", MODE_PRIVATE)
+            .edit().putBoolean("forwarding_active", false).apply()
         report.text = "正在请求 SurfaceFlinger 停止目标显示器 $target 的镜像……"
         Thread {
             // AOSP transaction 1044 command 1 reads the physical destination ID to disable.
