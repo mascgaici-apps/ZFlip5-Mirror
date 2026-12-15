@@ -35,6 +35,13 @@ class CoverMirrorActivity : Activity() {
     private var attached = false
     private var retries = 0
     private var touchActive = false
+    private var touchRouteAccessibility = false
+    private var accessibilityTouchActive = false
+    private var touchSourceWidth = 0
+    private var touchSourceHeight = 0
+    private var touchScale = 1f
+    private var touchOffsetX = 0f
+    private var touchOffsetY = 0f
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -154,37 +161,119 @@ class CoverMirrorActivity : Activity() {
         })
     }
 
-    /** Forward each cover sample and surface a precise reason only when the system rejects it. */
+    /**
+     * Prefer Shizuku's shell input path. If the dispatcher rejects it, fall back to
+     * AccessibilityService.dispatchGesture explicitly targeted at inner Display 0.
+     */
     private fun forwardCoverTouch(event: MotionEvent) {
-        val bridge = remote ?: return
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
-        fun send(action: Int): Boolean = runCatching {
-            bridge.injectCoverTouch(
-                action, event.x, event.y, event.downTime, event.eventTime,
-                surfaceWidth, surfaceHeight
-            )
-        }.getOrDefault(false)
+        val bridge = remote
+
+        fun send(action: Int): Boolean = bridge?.let {
+            runCatching {
+                it.injectCoverTouch(
+                    action, event.x, event.y, event.downTime, event.eventTime,
+                    surfaceWidth, surfaceHeight
+                )
+            }.getOrDefault(false)
+        } ?: false
 
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                touchRouteAccessibility = false
+                accessibilityTouchActive = false
                 touchActive = send(MotionEvent.ACTION_DOWN)
-                if (!touchActive) showTouchFailure(bridge) else showTouchDelivered(bridge)
+                if (touchActive) {
+                    if (bridge != null) showTouchDelivered(bridge)
+                } else {
+                    touchActive = forwardAccessibilityTouch(event)
+                    touchRouteAccessibility = touchActive
+                    if (touchActive) showAccessibilityDelivered()
+                    else if (bridge != null) showTouchFailure(bridge)
+                    else updateStatus("触摸失败：Shizuku 与辅助功能通道均不可用。")
+                }
             }
             MotionEvent.ACTION_MOVE -> {
-                if (touchActive && !send(MotionEvent.ACTION_MOVE)) {
+                if (!touchActive) return
+                val ok = if (touchRouteAccessibility) forwardAccessibilityTouch(event) else send(MotionEvent.ACTION_MOVE)
+                if (!ok) {
                     touchActive = false
-                    showTouchFailure(bridge)
+                    if (touchRouteAccessibility) updateStatus("辅助功能手势已中断，请重新触摸。")
+                    else if (bridge != null) showTouchFailure(bridge)
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (touchActive && !send(MotionEvent.ACTION_UP)) showTouchFailure(bridge)
+                if (!touchActive) return
+                if (touchRouteAccessibility) {
+                    forwardAccessibilityTouch(event)
+                } else if (!send(MotionEvent.ACTION_UP) && bridge != null) {
+                    showTouchFailure(bridge)
+                }
                 touchActive = false
+                touchRouteAccessibility = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (touchActive && !send(MotionEvent.ACTION_CANCEL)) showTouchFailure(bridge)
+                if (touchActive) {
+                    if (touchRouteAccessibility) forwardAccessibilityTouch(event) else send(MotionEvent.ACTION_CANCEL)
+                }
                 touchActive = false
+                touchRouteAccessibility = false
+                accessibilityTouchActive = false
             }
         }
+    }
+
+    /** Maps cover coordinates into the mirrored inner-display rectangle for Accessibility gestures. */
+    private fun forwardAccessibilityTouch(event: MotionEvent): Boolean {
+        val service = MirrorTouchAccessibilityService.instance ?: return false
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val display = getSystemService(android.hardware.display.DisplayManager::class.java)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return false
+            val mode = display.mode
+            touchSourceWidth = mode.physicalWidth
+            touchSourceHeight = mode.physicalHeight
+            if (touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
+            touchScale = minOf(
+                surfaceWidth.toFloat() / touchSourceWidth,
+                surfaceHeight.toFloat() / touchSourceHeight
+            )
+            touchOffsetX = (surfaceWidth - touchSourceWidth * touchScale) / 2f
+            touchOffsetY = (surfaceHeight - touchSourceHeight * touchScale) / 2f
+        }
+        if (touchScale <= 0f || touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
+        val sx = ((event.x - touchOffsetX) / touchScale).coerceIn(0f, (touchSourceWidth - 1).toFloat())
+        val sy = ((event.y - touchOffsetY) / touchScale).coerceIn(0f, (touchSourceHeight - 1).toFloat())
+        return when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val inside = event.x >= touchOffsetX &&
+                    event.y >= touchOffsetY &&
+                    event.x < touchOffsetX + touchSourceWidth * touchScale &&
+                    event.y < touchOffsetY + touchSourceHeight * touchScale
+                accessibilityTouchActive = inside && service.forwardTouch(MotionEvent.ACTION_DOWN, sx, sy)
+                accessibilityTouchActive
+            }
+            MotionEvent.ACTION_MOVE -> accessibilityTouchActive &&
+                service.forwardTouch(MotionEvent.ACTION_MOVE, sx, sy)
+            MotionEvent.ACTION_UP -> {
+                val active = accessibilityTouchActive
+                if (active) service.forwardTouch(MotionEvent.ACTION_UP, sx, sy)
+                accessibilityTouchActive = false
+                active
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val active = accessibilityTouchActive
+                if (active) service.forwardTouch(MotionEvent.ACTION_CANCEL, sx, sy)
+                accessibilityTouchActive = false
+                active
+            }
+            else -> false
+        }
+    }
+
+    private fun showAccessibilityDelivered() {
+        handler.removeCallbacks(hideTouchStatus)
+        updateStatus("辅助功能手势已提交到内屏 Display 0")
+        handler.postDelayed(hideTouchStatus, 1_300L)
     }
 
     private fun showTouchFailure(bridge: IPrivilegedShell) {
