@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 49
-        versionName = "1.5.9-shizuku-input-primary"
+        versionCode = 50
+        versionName = "1.5.10-touch-diagnostics"
     }
 
     buildFeatures {
