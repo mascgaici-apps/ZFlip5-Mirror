@@ -52,6 +52,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             command == "dumpsys usb" ||
             command == "dumpsys SurfaceFlinger --list" ||
             command == "cmd display help" ||
+            command == "screenrecord --help" ||
+            command == "screencap -h" ||
             command in setOf(
                 "cmd package check-permission android.permission.READ_FRAME_BUFFER com.android.shell",
                 "cmd package check-permission android.permission.CAPTURE_VIDEO_OUTPUT com.android.shell",
