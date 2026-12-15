@@ -60,7 +60,7 @@ class MainActivity : Activity() {
             setOnClickListener { connectShizuku() }
         }
         val capture = Button(this).apply {
-            text = "读取显示参数并保存快照"
+            text = "采集系统显示路由基线并保存快照"
             setOnClickListener { captureShellSnapshot() }
         }
         val unfold = Button(this).apply {
@@ -146,6 +146,9 @@ class MainActivity : Activity() {
             DisplayOverrideSnapshot.save(this, snapshots)
             val deviceStates = shell.execute("cmd device_state print-states")
             val currentState = shell.execute("cmd device_state state")
+            val displayDump = shell.execute("dumpsys display")
+            val surfaceFlinger = shell.execute("dumpsys SurfaceFlinger --display-id")
+            val inputDump = shell.execute("dumpsys input")
             runOnUiThread {
                 report.text = buildString {
                     append(DisplayInventory(this@MainActivity).buildReport())
@@ -165,6 +168,13 @@ class MainActivity : Activity() {
                     appendLine(deviceStates)
                     appendLine("当前设备状态：")
                     appendLine(currentState)
+                    appendLine()
+                    appendLine("系统逻辑显示布局 / DisplayManager：")
+                    appendLine(displayDump)
+                    appendLine("SurfaceFlinger 物理显示器 ID：")
+                    appendLine(surfaceFlinger)
+                    appendLine("InputManager 触控设备与 Display viewport：")
+                    appendLine(inputDump)
                     appendLine()
                     appendLine("本次只读取并保存参数，没有修改显示设置。")
                 }
@@ -206,6 +216,8 @@ class MainActivity : Activity() {
                 val after = shell.execute("cmd device_state state")
                 val displayDump = shell.execute("dumpsys display")
                 val windowDump = shell.execute("dumpsys window displays")
+                val surfaceFlinger = shell.execute("dumpsys SurfaceFlinger --display-id")
+                val inputDump = shell.execute("dumpsys input")
                 runOnUiThread {
                     report.text = buildString {
                         appendLine("展开状态切换结果")
@@ -221,6 +233,10 @@ class MainActivity : Activity() {
                         appendLine(displayDump)
                         appendLine("系统 WindowManager displays：")
                         appendLine(windowDump)
+                        appendLine("SurfaceFlinger 物理显示器 ID：")
+                        appendLine(surfaceFlinger)
+                        appendLine("InputManager 触控设备与 Display viewport：")
+                        appendLine(inputDump)
                         val committedAfter = Regex("""Committed state:.*?identifier=(\d+)""")
                             .find(after)?.groupValues?.get(1)?.toIntOrNull()
                         val applied = result.startsWith("exit=0\n") && committedAfter == target.id
