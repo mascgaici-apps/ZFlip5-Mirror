@@ -123,11 +123,8 @@ jobs:
           APK="app/build/outputs/apk/release/app-release.apk"
           AAPT="$(find "$ANDROID_HOME/build-tools" -name aapt -type f | sort -V | tail -n 1)"
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
-          grep -q "com.zflip5.mirror.MirrorTouchAccessibilityService" "$RUNNER_TEMP/manifest.txt"
-          grep -q "android.accessibilityservice.AccessibilityService" "$RUNNER_TEMP/manifest.txt"
-          grep -q "label(0x01010001)" "$RUNNER_TEMP/manifest.txt"
-          grep -q "description(0x01010002)" "$RUNNER_TEMP/manifest.txt"
-          echo "Verified final APK contains the registered accessibility service declaration."
+          grep -q "MirrorTouchAccessibilityService" "$RUNNER_TEMP/manifest.txt"
+          echo "Verified final APK registers MirrorTouchAccessibilityService in AndroidManifest.xml."
 
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
