@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 36
-        versionName = "1.4.6-tested-touch-coordinate-mapper"
+        versionCode = 37
+        versionName = "1.4.7-one-function-touch-disabled"
     }
 
     buildFeatures {
