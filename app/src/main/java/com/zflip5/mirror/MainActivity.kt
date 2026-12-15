@@ -328,7 +328,7 @@ class MainActivity : Activity() {
                     return@runOnUiThread
                 }
                 if (ids.size < 2) {
-                    report.text = "当前只识别到 \${ids.size} 个物理显示器，至少需要两个处于可用状态的物理显示器。\n$output"
+                    report.text = "当前只识别到 ${ids.size} 个物理显示器，至少需要两个处于可用状态的物理显示器。\n$output"
                     return@runOnUiThread
                 }
                 val source = ids[0]
