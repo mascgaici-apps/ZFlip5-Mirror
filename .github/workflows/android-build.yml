@@ -1,5 +1,5 @@
 name: Android signed build
-# Rebuild the current shell-input replay source revision.
+# Build the live accessibility touch routing revision.
 
 on:
   push:
@@ -130,7 +130,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.13-shell-input-replay-signed-update-v53
+          name: ZFlip5-Mirror-1.5.14-live-accessibility-signed-update-v54
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
