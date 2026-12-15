@@ -39,6 +39,7 @@ class CoverMirrorActivity : Activity() {
     private var touchSourceHeight = 0
     private var touchPhysicalWidth = 0
     private var touchPhysicalHeight = 0
+    private var touchRotation = 0
     private var touchScale = 1f
     private var touchOffsetX = 0f
     private var touchOffsetY = 0f
@@ -176,12 +177,14 @@ class CoverMirrorActivity : Activity() {
             val mode = display.mode
             touchPhysicalWidth = mode.physicalWidth
             touchPhysicalHeight = mode.physicalHeight
-            val logical = android.util.DisplayMetrics()
-            display.getRealMetrics(logical)
-            touchSourceWidth = logical.widthPixels
-            touchSourceHeight = logical.heightPixels
-            if (touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0 ||
-                touchSourceWidth <= 0 || touchSourceHeight <= 0) return
+            touchRotation = display.rotation
+            if (touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0) return
+            // The mirror is laid out in the panel's natural mode dimensions. InputDispatcher,
+            // however, consumes coordinates in the rotated logical viewport. Convert explicitly.
+            val rotated = touchRotation == android.view.Surface.ROTATION_90 ||
+                touchRotation == android.view.Surface.ROTATION_270
+            touchSourceWidth = if (rotated) touchPhysicalHeight else touchPhysicalWidth
+            touchSourceHeight = if (rotated) touchPhysicalWidth else touchPhysicalHeight
             touchScale = minOf(
                 surfaceWidth.toFloat() / touchPhysicalWidth,
                 surfaceHeight.toFloat() / touchPhysicalHeight
@@ -202,16 +205,31 @@ class CoverMirrorActivity : Activity() {
         }
         val physicalX = rawX.coerceIn(0f, (touchPhysicalWidth - 1).toFloat())
         val physicalY = rawY.coerceIn(0f, (touchPhysicalHeight - 1).toFloat())
-        val logicalX = (physicalX * touchSourceWidth / touchPhysicalWidth)
-            .coerceIn(0f, (touchSourceWidth - 1).toFloat())
-        val logicalY = (physicalY * touchSourceHeight / touchPhysicalHeight)
-            .coerceIn(0f, (touchSourceHeight - 1).toFloat())
-
+        val logicalX: Float
+        val logicalY: Float
+        when (touchRotation) {
+            android.view.Surface.ROTATION_90 -> {
+                logicalX = physicalY
+                logicalY = (touchPhysicalWidth - 1f) - physicalX
+            }
+            android.view.Surface.ROTATION_180 -> {
+                logicalX = (touchPhysicalWidth - 1f) - physicalX
+                logicalY = (touchPhysicalHeight - 1f) - physicalY
+            }
+            android.view.Surface.ROTATION_270 -> {
+                logicalX = (touchPhysicalHeight - 1f) - physicalY
+                logicalY = physicalX
+            }
+            else -> {
+                logicalX = physicalX
+                logicalY = physicalY
+            }
+        }
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) touchActive = true
         if (!touchActive) return
         val accepted = runCatching {
-            bridge.sendTouchEvent(action, logicalX, logicalY, event.x, event.y, surfaceWidth, surfaceHeight)
+            bridge.sendTouchEvent(action, logicalX, logicalY, event.x, event.y, surfaceWidth, surfaceHeight, touchRotation, touchPhysicalWidth, touchPhysicalHeight, touchSourceWidth, touchSourceHeight)
         }.getOrDefault(false)
         if (!accepted && action == MotionEvent.ACTION_DOWN) touchActive = false
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchActive = false
