@@ -20,8 +20,8 @@
 
 1. **特权通道与安全快照**：Shizuku UserService、Shell UID 识别、显示尺寸/密度原值读取、设备状态读取、快照持久化及回滚命令预生成。
 2. 临时双屏状态引擎：验证设备状态覆盖权限、状态切换结果、显示器状态变化和安全恢复。
-3. 内屏显示管线：验证折叠期间内屏 Display 是否存在、是否活动、任务是否仍在内屏，以及可用的画面捕获路径。
-4. 外屏画面呈现：保持纵横比、居中、留白、旋转适配和低延迟。
+3. **系统显示路由**：验证 DeviceStateToLayoutMap / LogicalDisplayMapper 在设备状态变化时如何把逻辑显示器关联到内外屏；优先让系统默认显示直接落到外屏，不把画面捕获作为首选。
+4. 外屏原生显示：确认默认显示任务由外屏承载，并保持纵横比、居中与留白。若系统不支持直接映射，再评估其他路径。
 5. 反向触控：外屏坐标映射到内屏坐标，先实现单指点击/滑动/长按，再评估多点触控。
 6. 自动化生命周期：进入/退出、崩溃恢复、重启后的恢复提示、权限状态和日志。
 7. 设备兼容与签名发布：先在 F731N 实机验证，再适配 F7310；正式 APK 必须沿用用户提供的既有签名材料，材料不可访问时先说明，不擅自换签。
@@ -30,7 +30,7 @@
 
 - 已接入 Shizuku API 13.1.5 和 Provider。
 - 已建立 AIDL + Shizuku UserService 特权执行通道。
-- 服务端只允许只读命令：wm size -d ID、wm density -d ID、cmd device_state print-state、cmd device_state print-states、id。
+- Shell 命令采用白名单；包含受限的设备状态切换/恢复命令，以及只读的 wm、dumpsys display、dumpsys window displays、SurfaceFlinger display-id 和 InputManager 诊断。
 - 已增加显示参数快照本地持久化，并生成恢复命令预览；读取失败时禁止生成可能误清除用户设置的重置命令。
 - 已增加应用图标。
 - 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。\n- 切换后自动采集 DisplayManager、dumpsys display、WindowManager displays 信息，用于确认内屏显示管线是否保持活动、窗口是否仍绑定正确 Display。\n- 尚未完成 Android 构建与真机验证；三星固件上的真实双屏点亮结果仍需设备运行验证。
@@ -39,7 +39,7 @@
 
 - applicationId 固定为 com.zflip5.mirror。
 - 之前组织正式证书 SHA-256：9379033c99520d6c90db4d220a1f0872ad92de695539d8ab0e8863229059095f。
-- versionCode 从历史版本 18 递增至 19，确保系统允许升级。
+- versionCode 从历史版本 18 递增至 21，确保系统允许升级。
 - GitHub Actions 从组织 Secrets 读取 SIGNING_KEYSTORE_BASE64、SIGNING_STORE_PASSWORD、SIGNING_KEY_ALIAS、SIGNING_KEY_PASSWORD；签名后必须核验 SHA-256 与上述指纹完全一致，失败则不发布 APK。
 - 禁止把 debug APK 或不同证书签名的 APK 交付为可覆盖安装测试版。
 
@@ -47,4 +47,4 @@
 
 Android 的 wm 命令支持按 Display ID 覆盖显示尺寸和密度；DeviceStateManager shell 命令可列出支持状态并请求临时状态覆盖。但设备状态编号及其在三星固件上的实际效果必须从设备动态读取。设备状态覆盖不保证三星一定同时点亮内屏和外屏，也不保证折叠后内屏物理显示管线仍然可用。
 
-MediaProjection、Accessibility 截图、指定 Display 的手势派发等路径必须分别验证。普通应用权限不能被描述为系统签名权限；Shizuku ADB shell 权限也不等于 Root。
+Android AOSP 的 LogicalDisplayMapper 会根据设备状态及显示布局配置，把逻辑显示器关联到物理显示设备；该映射属于系统服务内部机制，普通 APK 没有公开 API 可以任意改写。优先通过 DeviceStateManager 状态切换触发系统自身的映射更新，并用 dumpsys / SurfaceFlinger / InputManager 验证结果。Shizuku ADB shell 权限不等于 Root，也不代表能修改只读的系统显示布局配置。
