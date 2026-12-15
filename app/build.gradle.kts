@@ -3,6 +3,11 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val signingKeystorePath = providers.environmentVariable("SIGNING_KEYSTORE_PATH").orNull
+val signingStorePassword = providers.environmentVariable("SIGNING_STORE_PASSWORD").orNull
+val signingKeyAlias = providers.environmentVariable("SIGNING_KEY_ALIAS").orNull
+val signingKeyPassword = providers.environmentVariable("SIGNING_KEY_PASSWORD").orNull
+
 android {
     namespace = "com.zflip5.mirror"
     compileSdk = 36
@@ -11,12 +16,32 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0-shizuku-probe"
+        // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
+        // Keep every subsequent test build upgradeable over those installations.
+        versionCode = 19
+        versionName = "1.2.0-shizuku-probe"
     }
 
     buildFeatures {
         aidl = true
+    }
+
+    signingConfigs {
+        create("release") {
+            if (!signingKeystorePath.isNullOrBlank()) {
+                storeFile = file(signingKeystorePath)
+            }
+            storePassword = signingStorePassword
+            keyAlias = signingKeyAlias
+            keyPassword = signingKeyPassword
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     compileOptions {
