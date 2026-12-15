@@ -1,69 +1,175 @@
 package com.zflip5.mirror
 
+import android.content.Context
+import android.hardware.display.DisplayManager
 import android.os.Process
+import android.view.SurfaceControl
 import java.util.concurrent.TimeUnit
 
-/** Shizuku UserService command bridge. Device-state writes are restricted to validated numeric IDs/reset. */
-class PrivilegedShellService : IPrivilegedShell.Stub() {
+/**
+ * Shizuku UserService. Uses WindowManager's display mirror API to mirror
+ * logical display 0 into the cover Activity's SurfaceView on display 1.
+ */
+class PrivilegedShellService : IPrivilegedShell.Stub {
+    private var appContext: Context? = null
+    private val mirrorLock = Any()
+    @Volatile private var activeMirrorSurface: SurfaceControl? = null
+
+    constructor() : super()
+
+    constructor(context: Context) : super() {
+        appContext = context.applicationContext
+    }
+
     override fun getUid(): Int = Process.myUid()
 
-    override fun execute(command: String): String {
-        if (!isAllowedCommand(command)) {
-            return "拒绝执行：命令不在显示状态引擎白名单中。"
+    override fun startInnerMirror(): String {
+        val enable = runCommand("/system/bin/cmd", "display", "enable-display", COVER_DISPLAY_ID)
+        try {
+            Thread.sleep(350L)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
+        val launch = runCommand(
+            "/system/bin/am", "start",
+            "--display", COVER_DISPLAY_ID,
+            "-a", ACTION_SHOW,
+            "-n", COVER_COMPONENT
+        )
+        return buildString {
+            appendLine("正在请求内屏画面投射到外屏。")
+            appendLine("外屏显示器启用：${summarize(enable)}")
+            append("外屏镜像窗口：${summarize(launch)}")
+        }
+    }
+
+    override fun attachCoverSurface(
+        hostSurface: SurfaceControl,
+        hostWidth: Int,
+        hostHeight: Int
+    ): String = synchronized(mirrorLock) {
+        if (!hostSurface.isValid) return@synchronized "错误：外屏承载窗口 Surface 无效。"
+        if (hostWidth <= 0 || hostHeight <= 0) return@synchronized "错误：外屏窗口尺寸无效（${hostWidth}×${hostHeight}）。"
+        val context = appContext ?: return@synchronized "错误：Shizuku 服务没有取得 Android Context。"
+        val displayManager = context.getSystemService(DisplayManager::class.java)
+            ?: return@synchronized "错误：系统 DisplayManager 不可用。"
+        val sourceDisplay = displayManager.getDisplay(SOURCE_DISPLAY_ID)
+            ?: return@synchronized "错误：找不到内屏逻辑显示器 Display 0。"
+
+        stopSurfaceMirrorLocked()
+        try {
+            val surfaceClass = SurfaceControl::class.java
+            val mirrorSurface = surfaceClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            val wmgClass = Class.forName("android.view.WindowManagerGlobal")
+            val getWm = wmgClass.getDeclaredMethod("getWindowManagerService").apply { isAccessible = true }
+            val wm = getWm.invoke(null)
+            val iwmClass = Class.forName("android.view.IWindowManager")
+            val mirrorMethod = iwmClass.getMethod("mirrorDisplay", Int::class.javaPrimitiveType, surfaceClass)
+                .apply { isAccessible = true }
+            val created = mirrorMethod.invoke(wm, SOURCE_DISPLAY_ID, mirrorSurface) as? Boolean ?: false
+            if (!created) return@synchronized "错误：系统拒绝创建内屏画面镜像。"
+            activeMirrorSurface = mirrorSurface
+
+            val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
+            val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            transactionClass.getMethod("reparent", surfaceClass, surfaceClass).invoke(transaction, mirrorSurface, hostSurface)
+            transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
+
+            val sourceMode = sourceDisplay.mode
+            val sourceWidth = sourceMode.physicalWidth
+            val sourceHeight = sourceMode.physicalHeight
+            val scale = minOf(hostWidth.toFloat() / sourceWidth, hostHeight.toFloat() / sourceHeight)
+            val x = (hostWidth - sourceWidth * scale) / 2f
+            val y = (hostHeight - sourceHeight * scale) / 2f
+            transactionClass.getMethod("setScale", surfaceClass, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+                .invoke(transaction, mirrorSurface, scale, scale)
+            transactionClass.getMethod("setPosition", surfaceClass, Float::class.javaPrimitiveType, Float::class.javaPrimitiveType)
+                .invoke(transaction, mirrorSurface, x, y)
+            transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
+            transactionClass.getMethod("apply").invoke(transaction)
+
+            "内屏画面镜像已附加。\n来源：Display 0（${sourceWidth}×${sourceHeight}）\n外屏承载区：${hostWidth}×${hostHeight}\n等比缩放：${"%.4f".format(java.util.Locale.US, scale)}"
+        } catch (t: Throwable) {
+            stopSurfaceMirrorLocked()
+            val cause = t.cause ?: t
+            "镜像创建失败：${cause.javaClass.simpleName}: ${cause.message}"
+        }
+    }
+
+    override fun detachCoverSurface(): String = synchronized(mirrorLock) {
+        stopSurfaceMirrorLocked()
+        "外屏镜像已解除。"
+    }
+
+    private fun stopSurfaceMirrorLocked() {
+        val mirror = activeMirrorSurface ?: return
+        activeMirrorSurface = null
+        runCatching {
+            val surfaceClass = SurfaceControl::class.java
+            val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
+            val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            transactionClass.getMethod("remove", surfaceClass).invoke(transaction, mirror)
+            transactionClass.getMethod("apply").invoke(transaction)
+            runCatching { surfaceClass.getMethod("release").invoke(mirror) }
+        }
+    }
+
+    override fun execute(command: String): String {
+        if (!isAllowedCommand(command)) return "exit=126\n拒绝执行：命令不在白名单中。"
         return try {
-            val child = ProcessBuilder("sh", "-c", command)
-                .redirectErrorStream(true)
-                .start()
-            // Drain output concurrently: dumpsys can fill the pipe buffer before the process exits.
+            val child = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start()
             val output = StringBuilder()
             val reader = Thread {
-                runCatching {
-                    child.inputStream.bufferedReader().use { output.append(it.readText()) }
-                }
-            }.apply {
-                isDaemon = true
-                start()
-            }
+                runCatching { child.inputStream.bufferedReader().use { output.append(it.readText()) } }
+            }.apply { isDaemon = true; start() }
             if (!child.waitFor(10, TimeUnit.SECONDS)) {
                 child.destroyForcibly()
                 reader.join(500)
-                return "exit=124\n命令超时：$command\n$output"
+                "exit=124\n命令超时\n$output"
+            } else {
+                reader.join(1500)
+                "exit=${child.exitValue()}\n${output.toString().trim()}"
             }
-            reader.join(1500)
-            "exit=${child.exitValue()}\n${output.toString().trim()}"
         } catch (t: Throwable) {
             "exit=125\n执行失败：${t.javaClass.simpleName}: ${t.message}"
         }
     }
 
+    private fun runCommand(vararg args: String): String {
+        return try {
+            val process = ProcessBuilder(*args).redirectErrorStream(true).start()
+            val output = StringBuilder()
+            val reader = Thread {
+                runCatching { process.inputStream.bufferedReader().use { output.append(it.readText()) } }
+            }.apply { isDaemon = true; start() }
+            if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                reader.join(500)
+                "exit=124\n命令超时"
+            } else {
+                reader.join(1500)
+                "exit=${process.exitValue()}\n${output.toString().trim()}"
+            }
+        } catch (t: Throwable) {
+            "exit=125\n${t.javaClass.simpleName}: ${t.message}"
+        }
+    }
+
+    private fun summarize(result: String): String =
+        result.replace('\n', ' ').take(220)
+
     private fun isAllowedCommand(command: String): Boolean =
-        command.matches(Regex("""wm (size|density) -d [0-9]+""")) ||
-            command == "cmd device_state print-state" ||
-            command == "cmd device_state print-states" ||
-            command == "cmd device_state state" ||
-            command.matches(Regex("""cmd device_state state [0-9]+""")) ||
-            command == "cmd device_state state reset" ||
-            command == "dumpsys display" ||
-            command == "dumpsys window displays" ||
-            command == "dumpsys SurfaceFlinger --display-id" ||
-            command == "dumpsys input" ||
-            command == "dumpsys device_state" ||
-            command == "dumpsys usb" ||
-            command == "dumpsys SurfaceFlinger --list" ||
-            command == "cmd display help" ||
-            command == "screenrecord --help" ||
-            command == "screencap -h" ||
-            command in setOf(
-                "cmd package check-permission android.permission.READ_FRAME_BUFFER com.android.shell",
-                "cmd package check-permission android.permission.CAPTURE_VIDEO_OUTPUT com.android.shell",
-                "cmd package check-permission android.permission.ADD_MIRROR_DISPLAY com.android.shell",
-                "cmd package check-permission android.permission.ACCESS_SURFACE_FLINGER com.android.shell",
-                "cmd package check-permission android.permission.MANAGE_DISPLAYS com.android.shell",
-                "cmd package check-permission android.permission.MONITOR_INPUT com.android.shell",
-                "cmd package check-permission android.permission.INJECT_EVENTS com.android.shell",
-                "cmd package check-permission android.permission.CONTROL_DEVICE_STATE com.android.shell"
-            ) ||
-            command.matches(Regex("""service call SurfaceFlinger 1044 i64 [012]( i64 [0-9]+){0,2}""")) ||
-            command == "id"
+        command == "id" ||
+        command == "dumpsys display" ||
+        command == "dumpsys SurfaceFlinger --display-id" ||
+        command == "cmd device_state print-states" ||
+        command == "cmd device_state state" ||
+        command == "cmd display help"
+
+    companion object {
+        private const val SOURCE_DISPLAY_ID = 0
+        private const val COVER_DISPLAY_ID = "1"
+        private const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
+        private const val COVER_COMPONENT = "com.zflip5.mirror/.CoverMirrorActivity"
+    }
 }
