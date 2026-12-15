@@ -47,7 +47,7 @@ jobs:
       - name: Compile release Kotlin sources
         run: gradle --no-daemon :app:compileReleaseKotlin
 
-      - name: Run coordinate mapper unit tests
+      - name: Run release unit tests
         run: gradle --no-daemon :app:testReleaseUnitTest
 
       - name: Prepare organization signing key
@@ -119,7 +119,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.4.6-signed-update-v36
+          name: ZFlip5-Mirror-1.4.7-signed-update-v37
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
