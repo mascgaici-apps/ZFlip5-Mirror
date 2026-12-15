@@ -8,6 +8,8 @@
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
         <service
             android:name=".MirrorTouchAccessibilityService"
+            android:label="@string/mirror_accessibility_service_label"
+            android:description="@string/mirror_accessibility_service_description"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
             android:exported="true">
             <intent-filter>
