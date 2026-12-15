@@ -8,6 +8,7 @@ import android.view.SurfaceControl
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 /**
  * Shizuku UserService. Mirrors logical display 0 into the cover SurfaceView
