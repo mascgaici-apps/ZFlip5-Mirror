@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.provider.Settings
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -36,7 +35,6 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
     private var dialogShowing = false
-    private var waitingForTouchSettings = false
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -133,13 +131,6 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::status.isInitialized || dialogShowing) return
-        if (waitingForTouchSettings) {
-            waitingForTouchSettings = false
-            if (!touchAccessibilityEnabled()) {
-                showStatus("触摸无障碍权限尚未开启。请在系统无障碍设置中启用 Z Flip5 Mirror，然后返回。")
-                return
-            }
-        }
         beginPermissionFlow()
     }
 
@@ -176,24 +167,6 @@ class MainActivity : Activity() {
             }
             return
         }
-        if (!touchAccessibilityEnabled()) {
-            showStatus("需要开启无障碍触摸转发，才能把外屏手势实时传到内屏。")
-            if (!dialogShowing) {
-                dialogShowing = true
-                AlertDialog.Builder(this)
-                    .setTitle("需要触摸控制权限")
-                    .setMessage("请开启 Z Flip5 Mirror 的无障碍服务。它只用于把外屏的按下、移动和抬起实时转发到内屏，不读取屏幕文字。")
-                    .setPositiveButton("前往开启") { _, _ ->
-                        dialogShowing = false
-                        waitingForTouchSettings = true
-                        startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
-                    .setNegativeButton("稍后") { _, _ -> dialogShowing = false }
-                    .setOnCancelListener { dialogShowing = false }
-                    .show()
-            }
-            return
-        }
         val granted = runCatching {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
@@ -209,14 +182,6 @@ class MainActivity : Activity() {
         } else {
             bindShell()
         }
-    }
-
-    private fun touchAccessibilityEnabled(): Boolean {
-        val enabled = Settings.Secure.getString(
-            contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ).orEmpty()
-        val component = ComponentName(this, MirrorTouchAccessibilityService::class.java).flattenToString()
-        return enabled.split(':').any { it.equals(component, ignoreCase = true) }
     }
 
     private fun bindShell() {
@@ -256,8 +221,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 8
-        private const val APP_VERSION = "1.5.3"
+        private const val USER_SERVICE_VERSION = 9
+        private const val APP_VERSION = "1.5.5"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
