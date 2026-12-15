@@ -228,9 +228,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             writer.write("$kind 0 0:$x:$y")
             writer.newLine()
             writer.flush()
-            val acknowledgement = touchAcknowledgements.poll(900, TimeUnit.MILLISECONDS)
+            // WAIT_FOR_FINISHED can legitimately wait while the foreground app consumes
+            // ACTION_DOWN/ACTION_UP. The system injection timeout is longer than the
+            // short MOVE acknowledgement window.
+            val waitMs = if (kind == 'D' || kind == 'U') 5_500L else 900L
+            val acknowledgement = touchAcknowledgements.poll(waitMs, TimeUnit.MILLISECONDS)
             if (acknowledgement == null) {
-                lastTouchResult = "系统触摸确认超时（事件 $kind，Display 0）；输入进程已重置"
+                lastTouchResult = "系统触摸确认超时（事件 $kind，等待 ${waitMs}ms，Display 0）；输入进程已重置"
                 stopTouchServerLocked()
                 return false
             }
