@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -36,18 +35,13 @@ class CoverMirrorActivity : Activity() {
     private var attached = false
     private var retries = 0
     private var touchActive = false
-    private var touchSourceWidth = 0
-    private var touchSourceHeight = 0
-    private var touchScale = 1f
-    private var touchOffsetX = 0f
-    private var touchOffsetY = 0f
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(8)
+            .version(9)
     }
 
     private val connection = object : ServiceConnection {
@@ -165,45 +159,41 @@ class CoverMirrorActivity : Activity() {
      * Unlike the previous shell "input tap/swipe" path, ACTION_DOWN/MOVE/UP remain one gesture.
      */
     private fun forwardCoverTouch(event: MotionEvent) {
-        val service = MirrorTouchAccessibilityService.instance ?: return
+        val bridge = remote ?: return
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                val display = getSystemService(DisplayManager::class.java)
-                    .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return
-                val mode = display.mode
-                touchSourceWidth = mode.physicalWidth
-                touchSourceHeight = mode.physicalHeight
-                if (touchSourceWidth <= 0 || touchSourceHeight <= 0) return
-                touchScale = minOf(
-                    surfaceWidth.toFloat() / touchSourceWidth,
-                    surfaceHeight.toFloat() / touchSourceHeight
-                )
-                touchOffsetX = (surfaceWidth - touchSourceWidth * touchScale) / 2f
-                touchOffsetY = (surfaceHeight - touchSourceHeight * touchScale) / 2f
-                val sx = (event.x - touchOffsetX) / touchScale
-                val sy = (event.y - touchOffsetY) / touchScale
-                if (sx < 0f || sy < 0f || sx >= touchSourceWidth || sy >= touchSourceHeight) {
-                    touchActive = false
-                    return
-                }
-                touchActive = service.forwardTouch(MotionEvent.ACTION_DOWN, sx, sy)
+                touchActive = runCatching {
+                    bridge.injectCoverTouch(
+                        MotionEvent.ACTION_DOWN, event.x, event.y, event.downTime, event.eventTime,
+                        surfaceWidth, surfaceHeight
+                    )
+                }.getOrDefault(false)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!touchActive) return
-                val sx = ((event.x - touchOffsetX) / touchScale).coerceIn(0f, (touchSourceWidth - 1).toFloat())
-                val sy = ((event.y - touchOffsetY) / touchScale).coerceIn(0f, (touchSourceHeight - 1).toFloat())
-                service.forwardTouch(MotionEvent.ACTION_MOVE, sx, sy)
+                if (touchActive) runCatching {
+                    bridge.injectCoverTouch(
+                        MotionEvent.ACTION_MOVE, event.x, event.y, event.downTime, event.eventTime,
+                        surfaceWidth, surfaceHeight
+                    )
+                }
             }
             MotionEvent.ACTION_UP -> {
-                if (!touchActive) return
-                val sx = ((event.x - touchOffsetX) / touchScale).coerceIn(0f, (touchSourceWidth - 1).toFloat())
-                val sy = ((event.y - touchOffsetY) / touchScale).coerceIn(0f, (touchSourceHeight - 1).toFloat())
-                service.forwardTouch(MotionEvent.ACTION_UP, sx, sy)
+                if (touchActive) runCatching {
+                    bridge.injectCoverTouch(
+                        MotionEvent.ACTION_UP, event.x, event.y, event.downTime, event.eventTime,
+                        surfaceWidth, surfaceHeight
+                    )
+                }
                 touchActive = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (touchActive) service.forwardTouch(MotionEvent.ACTION_CANCEL, event.x, event.y)
+                if (touchActive) runCatching {
+                    bridge.injectCoverTouch(
+                        MotionEvent.ACTION_CANCEL, event.x, event.y, event.downTime, event.eventTime,
+                        surfaceWidth, surfaceHeight
+                    )
+                }
                 touchActive = false
             }
         }
