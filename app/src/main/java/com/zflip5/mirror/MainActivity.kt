@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.Handler
 import android.os.Looper
+import java.io.File
 import android.view.Gravity
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -86,6 +87,7 @@ class MainActivity : Activity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        installCrashRecorder()
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         status = TextView(this).apply {
@@ -100,6 +102,11 @@ class MainActivity : Activity() {
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(ScrollView(this).apply { addView(content) })
+        val previousCrash = runCatching { File(filesDir, "last_crash.txt").takeIf { it.exists() }?.readText() }.getOrNull()
+        if (!previousCrash.isNullOrBlank()) {
+            status.text = "检测到上次启动发生崩溃。为避免重复闪退，本次暂不自动启动显示控制。请把下面的崩溃信息截图或复制发给开发：\\n\\n$previousCrash"
+            return
+        }
         beginPermissionFlow()
     }
 
@@ -245,6 +252,25 @@ class MainActivity : Activity() {
             log.appendLine("当前仅自动尝试系统显示状态与物理显示镜像；没有确认外屏画面前，不会开启触控映射。")
             showStatus(log.toString())
         }.start()
+    }
+
+    /** Persist the exact uncaught exception so a crash can be diagnosed without ADB. */
+    private fun installCrashRecorder() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            runCatching {
+                val report = buildString {
+                    appendLine("ZFlip5-Mirror crash report")
+                    appendLine("version=1.4.9 / versionCode=39")
+                    appendLine("thread=${thread.name}")
+                    appendLine("time=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+                    appendLine("exception=${error.javaClass.name}: ${error.message}")
+                    error.printStackTrace(java.io.PrintWriter(this))
+                }
+                File(filesDir, "last_crash.txt").writeText(report)
+            }
+            previous?.uncaughtException(thread, error)
+        }
     }
 
     private fun showStatus(message: String) {
