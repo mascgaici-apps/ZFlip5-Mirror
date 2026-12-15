@@ -256,7 +256,7 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 7
+        private const val USER_SERVICE_VERSION = 8
         private const val APP_VERSION = "1.5.3"
         private const val CRASH_FILE = "last_crash.txt"
     }
