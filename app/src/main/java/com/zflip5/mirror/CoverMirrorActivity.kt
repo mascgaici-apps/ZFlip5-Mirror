@@ -41,7 +41,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(9)
+            .version(10)
     }
 
     private val connection = object : ServiceConnection {
@@ -154,49 +154,42 @@ class CoverMirrorActivity : Activity() {
         })
     }
 
-    /**
-     * Stream cover-screen coordinates as a live accessibility gesture on the inner display.
-     * Unlike the previous shell "input tap/swipe" path, ACTION_DOWN/MOVE/UP remain one gesture.
-     */
+    /** Forward each cover sample and surface a precise reason only when the system rejects it. */
     private fun forwardCoverTouch(event: MotionEvent) {
         val bridge = remote ?: return
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
+        fun send(action: Int): Boolean = runCatching {
+            bridge.injectCoverTouch(
+                action, event.x, event.y, event.downTime, event.eventTime,
+                surfaceWidth, surfaceHeight
+            )
+        }.getOrDefault(false)
+
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                touchActive = runCatching {
-                    bridge.injectCoverTouch(
-                        MotionEvent.ACTION_DOWN, event.x, event.y, event.downTime, event.eventTime,
-                        surfaceWidth, surfaceHeight
-                    )
-                }.getOrDefault(false)
+                touchActive = send(MotionEvent.ACTION_DOWN)
+                if (!touchActive) showTouchFailure(bridge)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (touchActive) runCatching {
-                    bridge.injectCoverTouch(
-                        MotionEvent.ACTION_MOVE, event.x, event.y, event.downTime, event.eventTime,
-                        surfaceWidth, surfaceHeight
-                    )
+                if (touchActive && !send(MotionEvent.ACTION_MOVE)) {
+                    touchActive = false
+                    showTouchFailure(bridge)
                 }
             }
             MotionEvent.ACTION_UP -> {
-                if (touchActive) runCatching {
-                    bridge.injectCoverTouch(
-                        MotionEvent.ACTION_UP, event.x, event.y, event.downTime, event.eventTime,
-                        surfaceWidth, surfaceHeight
-                    )
-                }
+                if (touchActive && !send(MotionEvent.ACTION_UP)) showTouchFailure(bridge)
                 touchActive = false
             }
             MotionEvent.ACTION_CANCEL -> {
-                if (touchActive) runCatching {
-                    bridge.injectCoverTouch(
-                        MotionEvent.ACTION_CANCEL, event.x, event.y, event.downTime, event.eventTime,
-                        surfaceWidth, surfaceHeight
-                    )
-                }
+                if (touchActive && !send(MotionEvent.ACTION_CANCEL)) showTouchFailure(bridge)
                 touchActive = false
             }
         }
+    }
+
+    private fun showTouchFailure(bridge: IPrivilegedShell) {
+        val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
+        updateStatus("触摸未通过系统确认：$detail")
     }
 
     private fun hideSystemBars() {
