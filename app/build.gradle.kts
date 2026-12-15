@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 24
-        versionName = "1.3.4-dual-display-routing"
+        versionCode = 25
+        versionName = "1.3.5-native-mirror-capability-probe"
     }
 
     buildFeatures {
