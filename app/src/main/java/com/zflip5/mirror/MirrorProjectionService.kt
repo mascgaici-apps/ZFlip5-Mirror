@@ -114,8 +114,9 @@ class MirrorProjectionService : Service() {
         val currentDisplay = virtualDisplay
         if (currentDisplay != null) {
             runCatching {
+                // The virtual display keeps the captured inner-screen resolution.
+                // TextureView scales that buffer to the cover-screen aspect-fit region.
                 currentDisplay.setSurface(newSurface)
-                currentDisplay.resize(width, height, resources.displayMetrics.densityDpi)
             }.onFailure { Log.e(TAG, "Unable to replace projection output surface", it) }
             if (oldSurface !== newSurface) runCatching { oldSurface?.release() }
         } else if (projection != null) {
