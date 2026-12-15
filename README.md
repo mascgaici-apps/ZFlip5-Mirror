@@ -26,7 +26,7 @@
 6. 自动化生命周期：进入/退出、崩溃恢复、重启后的恢复提示、权限状态和日志。
 7. 设备兼容与签名发布：先在 F731N 实机验证，再适配 F7310；正式 APK 必须沿用用户提供的既有签名材料，材料不可访问时先说明，不擅自换签。
 
-## 当前实现状态（1.3.3 / versionCode 23）
+## 当前实现状态（1.3.6 / versionCode 26）
 
 - 已接入 Shizuku API 13.1.5 和 Provider。
 - 已建立 AIDL + Shizuku UserService 特权执行通道。
@@ -34,7 +34,7 @@
 - 已增加显示参数快照本地持久化，并生成恢复命令预览；读取失败时禁止生成可能误清除用户设置的重置命令。
 - 已增加应用图标。
 - 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。
-- 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID / 合成层、InputManager viewport、DeviceStateManager 内部状态、USB/Type-C 连接状态及 cmd display 帮助，用于分析逻辑显示器到物理屏幕的映射、触控路由与有线视频能力。
+- 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID / 合成层、InputManager viewport、DeviceStateManager 内部状态、USB/Type-C 连接状态、cmd display 帮助、screenrecord 与 screencap 的显示选择参数，用于分析逻辑显示器到物理屏幕的映射、触控路由与有线视频能力。
 - 尚未完成 Android 构建与真机验证；三星固件上的真实双屏点亮结果仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
@@ -49,7 +49,7 @@
 
 Android 的 wm 命令支持按 Display ID 覆盖显示尺寸和密度；DeviceStateManager shell 命令可列出支持状态并请求临时状态覆盖。但设备状态编号及其在三星固件上的实际效果必须从设备动态读取。设备状态覆盖不保证三星一定同时点亮内屏和外屏，也不保证折叠后内屏物理显示管线仍然可用。
 
-Android AOSP 的 LogicalDisplayMapper 会根据设备状态及显示布局配置，把逻辑显示器关联到物理显示设备；该映射属于系统服务内部机制，普通 APK 没有公开 API 可以任意改写。优先通过 DeviceStateManager 状态切换触发系统自身的映射更新，并用 dumpsys / SurfaceFlinger / InputManager 验证结果。若物理映射不能改变，则转向系统镜像 SurfaceControl / mirror display；若系统权限仍受限，才使用 MediaProjection 实时帧作为后备。Shizuku ADB shell 权限不等于 Root，也不代表能修改只读的系统显示布局配置。
+Android AOSP 的 LogicalDisplayMapper 会根据设备状态及显示布局配置，把逻辑显示器关联到物理显示设备；该映射属于系统服务内部机制，普通 APK 没有公开 API 可以任意改写。优先通过 DeviceStateManager 状态切换触发系统自身的映射更新，并用 dumpsys / SurfaceFlinger / InputManager 验证结果。若物理映射不能改变，则转向系统镜像 SurfaceControl / mirror display；再检查 screenrecord/screencap 是否可指定内屏；若系统权限仍受限，才使用 MediaProjection 实时帧作为后备。Shizuku ADB shell 权限不等于 Root，也不代表能修改只读的系统显示布局配置。
 
 
 ## Z Flip5 USB-C 与外接显示能力说明
