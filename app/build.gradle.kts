@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 45
-        versionName = "1.5.5-inputmanager-motionevent"
+        versionCode = 46
+        versionName = "1.5.6-input-dispatch-ack"
     }
 
     buildFeatures {
