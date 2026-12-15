@@ -8,6 +8,7 @@ interface IPrivilegedShell {
     String getTouchStatus();
     String getTouchDiagnostics();
     int getInputViewportOrientation();
+    int[] getInputViewportGeometry();
     String startInnerMirror();
     String restoreDeviceState();
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight);
