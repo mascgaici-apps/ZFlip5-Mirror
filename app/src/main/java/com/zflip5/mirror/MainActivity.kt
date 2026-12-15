@@ -8,6 +8,8 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
+import android.media.projection.MediaProjectionManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -40,6 +42,9 @@ class MainActivity : Activity() {
     private var remote: IPrivilegedShell? = null
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
+    private var projectionRequesting = false
+    private var projectionReady = false
+    private var projectionDeclined = false
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -131,6 +136,35 @@ class MainActivity : Activity() {
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         beginPermissionFlow()
+    }
+
+    @Deprecated("Deprecated in Android Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PROJECTION_REQUEST_CODE) return
+        projectionRequesting = false
+        if (resultCode != RESULT_OK || data == null) {
+            projectionDeclined = true
+            showStatus("未允许屏幕捕获。只有在允许共享整个屏幕后，才能把内屏画面传送到外屏。")
+            return
+        }
+
+        projectionDeclined = false
+        val serviceIntent = Intent(this, MirrorProjectionService::class.java).apply {
+            action = MirrorProjectionService.ACTION_START
+            putExtra(MirrorProjectionService.EXTRA_RESULT_CODE, resultCode)
+            putExtra(MirrorProjectionService.EXTRA_RESULT_DATA, data)
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= 26) startForegroundService(serviceIntent)
+            else startService(serviceIntent)
+            projectionReady = true
+            showStatus("屏幕捕获已授权，正在准备内屏画面和外屏触控……")
+            beginPermissionFlow()
+        } catch (t: Throwable) {
+            projectionReady = false
+            showStatus("启动屏幕投射服务失败：${t.javaClass.simpleName}: ${t.message}")
+        }
     }
 
     override fun onResume() {
@@ -226,6 +260,21 @@ class MainActivity : Activity() {
         }
 
         accessibilitySettingsOpened = false
+        if (!projectionReady) {
+            if (projectionDeclined) return
+            if (!projectionRequesting) {
+                projectionRequesting = true
+                showStatus("请在系统弹窗中允许共享整个屏幕。授权后将自动启动内屏到外屏的画面投射。")
+                try {
+                    val manager = getSystemService(MediaProjectionManager::class.java)
+                    startActivityForResult(manager.createScreenCaptureIntent(), PROJECTION_REQUEST_CODE)
+                } catch (t: Throwable) {
+                    projectionRequesting = false
+                    showStatus("无法请求屏幕捕获授权：${t.javaClass.simpleName}: ${t.message}")
+                }
+            }
+            return
+        }
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
             showStatus("外屏触控已授权。还需要启动 Shizuku 提供内屏显示控制，请启动 Shizuku 后返回本应用。")
             if (!dialogShowing) {
@@ -300,8 +349,9 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 15
-        private const val APP_VERSION = "1.5.14"
+        private const val PROJECTION_REQUEST_CODE = 4206
+        private const val USER_SERVICE_VERSION = 16
+        private const val APP_VERSION = "1.5.15"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
