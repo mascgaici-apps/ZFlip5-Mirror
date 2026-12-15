@@ -183,20 +183,36 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType!!).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
                 val viewport = getInputViewportGeometry()
                 val viewportOrientation = viewport.getOrNull(0) ?: -1
-                val sourceWidth = viewport.getOrNull(1) ?: 0
-                val sourceHeight = viewport.getOrNull(2) ?: 0
-                if (sourceWidth <= 0 || sourceHeight <= 0) {
+                val logicalWidth = viewport.getOrNull(1) ?: 0
+                val logicalHeight = viewport.getOrNull(2) ?: 0
+                val bufferWidth = sourceDisplay.mode.physicalWidth
+                val bufferHeight = sourceDisplay.mode.physicalHeight
+                if (viewportOrientation !in 0..3 || logicalWidth <= 0 || logicalHeight <= 0 ||
+                    bufferWidth <= 0 || bufferHeight <= 0
+                ) {
                     stopSurfaceMirrorLocked()
-                    return@synchronized "错误：无法读取 Display 0 的有效逻辑输入视口；不再使用物理屏幕尺寸猜测方向。"
+                    return@synchronized "错误：无法读取 Display 0 的有效缓冲区/逻辑视口尺寸，已停止猜测画面变换。"
                 }
-                val transform = DisplayContentTransform.fitCenter(hostWidth, hostHeight, sourceWidth, sourceHeight)
-                transactionClass.getMethod("setScale", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
-                    .invoke(transaction, mirrorSurface, transform.scale, transform.scale)
-                transactionClass.getMethod("setPosition", surfaceClass, Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!)
-                    .invoke(transaction, mirrorSurface, transform.left, transform.top)
+                val transform = SurfaceMirrorTransform.create(
+                    bufferWidth, bufferHeight, logicalWidth, logicalHeight,
+                    viewportOrientation, hostWidth, hostHeight
+                )
+                val setMatrix = transactionClass.getMethod(
+                    "setMatrix", surfaceClass,
+                    Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
+                    Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
+                )
+                setMatrix.invoke(
+                    transaction, mirrorSurface,
+                    transform.dsdx, transform.dtdx, transform.dsdy, transform.dtdy
+                )
+                transactionClass.getMethod(
+                    "setPosition", surfaceClass,
+                    Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
+                ).invoke(transaction, mirrorSurface, transform.positionX, transform.positionY)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
-                "内屏画面镜像已附加。\\n来源：Display 0 输入视口（${sourceWidth}×${sourceHeight}，方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\n等比缩放：${"%.4f".format(java.util.Locale.US, transform.scale)}"
+                "内屏画面镜像已附加。\\n原生缓冲区：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight} 方向=${viewportOrientation} 实际旋转=${transform.rotation * 90}°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
