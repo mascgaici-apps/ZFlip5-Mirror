@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 52
-        versionName = "1.5.12-async-touch-pipeline"
+        versionCode = 53
+        versionName = "1.5.13-shell-input-replay"
     }
 
     buildFeatures {
