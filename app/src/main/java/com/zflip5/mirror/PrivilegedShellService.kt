@@ -28,12 +28,12 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             if (!child.waitFor(10, TimeUnit.SECONDS)) {
                 child.destroyForcibly()
                 reader.join(500)
-                return "exit=124\\n命令超时：$command\\n$output"
+                return "exit=124\n命令超时：$command\n$output"
             }
             reader.join(1500)
-            "exit=${child.exitValue()}\\n${output.toString().trim()}"
+            "exit=${child.exitValue()}\n${output.toString().trim()}"
         } catch (t: Throwable) {
-            "exit=125\\n执行失败：${t.javaClass.simpleName}: ${t.message}"
+            "exit=125\n执行失败：${t.javaClass.simpleName}: ${t.message}"
         }
     }
 
