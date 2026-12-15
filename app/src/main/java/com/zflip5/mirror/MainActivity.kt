@@ -212,9 +212,9 @@ class MainActivity : Activity() {
                         appendLine(result)
                         appendLine("切换后系统状态：")
                         appendLine(after)
-                        val committedAfter = Regex("""Committed state:.*?identifier=(\\d+)""")
+                        val committedAfter = Regex("""Committed state:.*?identifier=(\d+)""")
                             .find(after)?.groupValues?.get(1)?.toIntOrNull()
-                        val applied = result.startsWith("exit=0\\n") && committedAfter == target.id
+                        val applied = result.startsWith("exit=0\n") && committedAfter == target.id
                         if (applied) {
                             appendLine("系统已确认进入目标状态；原始状态快照保留，可随时恢复。")
                         } else {
