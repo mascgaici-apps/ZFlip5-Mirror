@@ -2,33 +2,29 @@ package com.zflip5.mirror
 
 import android.app.Activity
 import android.content.ComponentName
-import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.graphics.Color
-import android.graphics.Matrix
-import android.graphics.RectF
-import android.graphics.SurfaceTexture
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.view.Gravity
 import android.view.MotionEvent
-import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.view.Surface
 import android.widget.FrameLayout
 import android.widget.TextView
 import android.os.Build
 import rikka.shizuku.Shizuku
 
-/** Displays the MediaProjection stream on Samsung's logical cover display (Display 1). */
-class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
-    private lateinit var textureView: TextureView
+/** Hosts a SurfaceView on Samsung's logical cover display (Display 1). */
+class CoverMirrorActivity : Activity() {
+    private lateinit var surfaceView: SurfaceView
     private lateinit var statusView: TextView
     private val handler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
@@ -36,13 +32,13 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
     private var surfaceReady = false
     private var surfaceWidth = 0
     private var surfaceHeight = 0
-    private var projectionSurface: Surface? = null
     private var attached = false
     private var retries = 0
     private var touchActive = false
-    private var accessibilityTouchActive = false
     private var touchSourceWidth = 0
     private var touchSourceHeight = 0
+    private var touchPhysicalWidth = 0
+    private var touchPhysicalHeight = 0
     private var touchScale = 1f
     private var touchOffsetX = 0f
     private var touchOffsetY = 0f
@@ -52,17 +48,21 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(16)
+            .version(17)
     }
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             bindingRequested = false
             remote = IPrivilegedShell.Stub.asInterface(service)
+            scheduleAttach()
         }
         override fun onServiceDisconnected(name: ComponentName) {
             remote = null
             bindingRequested = false
+            attached = false
+            updateStatus("镜像服务断开，正在重连……")
+            scheduleAttach()
         }
     }
 
@@ -71,8 +71,11 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
         runOnUiThread {
             remote = null
             bindingRequested = false
+            attached = false
+            updateStatus("Shizuku 已停止。")
         }
     }
+    private val retry = Runnable { tryAttach() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -89,28 +92,26 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
 
     override fun onResume() {
         super.onResume()
-        window.peekDecorView()?.post { hideSystemBars() }
+        val decor = window.peekDecorView()
+        if (decor != null) decor.post { hideSystemBars() }
         scheduleAttach()
     }
 
-    override fun onNewIntent(intent: Intent) {
+    override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == ACTION_CLOSE) {
-            detachProjectionSurface()
+            detachQuietly()
             finishAndRemoveTask()
         }
     }
 
     override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
+        handler.removeCallbacks(retry)
         Shizuku.removeBinderReceivedListener(binderReceived)
         Shizuku.removeBinderDeadListener(binderDead)
         if (isFinishing) {
-            detachProjectionSurface()
-            runCatching {
-                startService(Intent(this, MirrorProjectionService::class.java).setAction(MirrorProjectionService.ACTION_STOP))
-            }
+            detachQuietly()
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
             if (bindingRequested || remote != null) {
@@ -122,212 +123,130 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
 
     private fun buildUi() {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
-        textureView = TextureView(this).apply {
-            isOpaque = true
-            // View dispatches OnTouchListener only for clickable/long-clickable views.
-            // TextureView defaults to neither, which silently drops every cover touch.
+        surfaceView = SurfaceView(this).apply {
             isClickable = true
-            isLongClickable = true
-            isFocusable = true
-            surfaceTextureListener = this@CoverMirrorActivity
             setOnTouchListener { _, event ->
                 forwardCoverTouch(event)
                 true
             }
         }
-        root.addView(textureView, FrameLayout.LayoutParams(-1, -1))
+        root.addView(surfaceView, FrameLayout.LayoutParams(-1, -1))
         statusView = TextView(this).apply {
             setTextColor(Color.WHITE)
             setBackgroundColor(0xAA000000.toInt())
             textSize = 14f
             setPadding(18, 12, 18, 12)
-            visibility = View.GONE
+            text = "正在连接内屏画面……"
         }
+        statusView.visibility = View.GONE
         root.addView(statusView, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         setContentView(root)
-        if (textureView.isAvailable) {
-            onSurfaceTextureAvailable(textureView.surfaceTexture!!, textureView.width, textureView.height)
-        }
-    }
-
-    override fun onSurfaceTextureAvailable(surface: SurfaceTexture, width: Int, height: Int) {
-        surfaceWidth = width
-        surfaceHeight = height
-        surfaceReady = width > 0 && height > 0
-        val metrics = android.util.DisplayMetrics()
-        runCatching {
-            getSystemService(android.hardware.display.DisplayManager::class.java)
-                .getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
-        }
-        if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
-            surface.setDefaultBufferSize(metrics.widthPixels, metrics.heightPixels)
-            applyAspectFitTransform(metrics.widthPixels, metrics.heightPixels)
-        }
-        projectionSurface = Surface(surface)
-        attached = false
-        scheduleAttach()
-    }
-
-    override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
-        surfaceWidth = width
-        surfaceHeight = height
-        val metrics = android.util.DisplayMetrics()
-        runCatching {
-            getSystemService(android.hardware.display.DisplayManager::class.java)
-                .getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
-        }
-        if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
-            // TextureView resets its producer buffer when its bounds change. Restore the
-            // source-display buffer size or the mirrored frame and touch map diverge.
-            surface.setDefaultBufferSize(metrics.widthPixels, metrics.heightPixels)
-            applyAspectFitTransform(metrics.widthPixels, metrics.heightPixels)
-        }
-        attached = false
-        scheduleAttach()
-    }
-
-    private fun applyAspectFitTransform(sourceWidth: Int, sourceHeight: Int) {
-        if (surfaceWidth <= 0 || surfaceHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return
-        val scale = minOf(surfaceWidth.toFloat() / sourceWidth, surfaceHeight.toFloat() / sourceHeight)
-        val left = (surfaceWidth - sourceWidth * scale) / 2f
-        val top = (surfaceHeight - sourceHeight * scale) / 2f
-        val imageRect = RectF(left, top, left + sourceWidth * scale, top + sourceHeight * scale)
-        val sourceRect = RectF(0f, 0f, sourceWidth.toFloat(), sourceHeight.toFloat())
-        textureView.setTransform(Matrix().apply {
-            setRectToRect(sourceRect, imageRect, Matrix.ScaleToFit.FILL)
+        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                surfaceReady = true
+                attached = false
+                scheduleAttach()
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                surfaceWidth = width
+                surfaceHeight = height
+                surfaceReady = true
+                attached = false
+                scheduleAttach()
+            }
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                surfaceReady = false
+                attached = false
+                detachQuietly()
+            }
         })
     }
 
-    override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
-        surfaceReady = false
-        attached = false
-        detachProjectionSurface()
-        return true
-    }
-
-    override fun onSurfaceTextureUpdated(surface: SurfaceTexture) = Unit
-
-    private fun detachProjectionSurface() {
-        runCatching {
-            startService(Intent(this, MirrorProjectionService::class.java).setAction(MirrorProjectionService.ACTION_DETACH_SURFACE))
-        }
-        runCatching { projectionSurface?.release() }
-        projectionSurface = null
-    }
-
-    private fun scheduleAttach() {
-        handler.removeCallbacksAndMessages(null)
-        handler.post { tryAttach() }
-    }
-
-    private fun tryAttach() {
-        if (isFinishing || isDestroyed || attached) return
-        val surface = projectionSurface
-        if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0 || surface == null || !surface.isValid) {
-            retryAttachLater()
-            return
-        }
-        try {
-            val attach = Intent(this, MirrorProjectionService::class.java).apply {
-                action = MirrorProjectionService.ACTION_ATTACH_SURFACE
-                putExtra(MirrorProjectionService.EXTRA_SURFACE, surface)
-                putExtra(MirrorProjectionService.EXTRA_WIDTH, surfaceWidth)
-                putExtra(MirrorProjectionService.EXTRA_HEIGHT, surfaceHeight)
-            }
-            startService(attach)
-            attached = true
-            retries = 0
-        } catch (_: Throwable) {
-            attached = false
-            retryAttachLater()
-        }
-    }
-
-    private fun retryAttachLater() {
-        retries++
-        if (retries <= 50) handler.postDelayed({ tryAttach() }, 150L)
-    }
-
     /**
-     * One-finger touch is streamed as a continuous Accessibility gesture onto Display 0.
-     * Coordinates are mapped into the logical source display, preserving the centered
-     * aspect-fit image region rather than stretching the source to the cover screen.
+     * SurfaceControl mirrors the physical source-display mode. Convert the cover
+     * touch point through that exact image rectangle, then into Display 0 logical
+     * coordinates before streaming a real MotionEvent through the Shizuku process.
      */
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> touchActive = forwardAccessibilityTouch(event)
-            MotionEvent.ACTION_MOVE -> {
-                if (touchActive && !forwardAccessibilityTouch(event)) touchActive = false
-            }
-            MotionEvent.ACTION_UP -> {
-                if (touchActive) forwardAccessibilityTouch(event)
-                touchActive = false
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                if (touchActive) forwardAccessibilityTouch(event)
-                touchActive = false
-                accessibilityTouchActive = false
-            }
-        }
-    }
-
-    private fun forwardAccessibilityTouch(event: MotionEvent): Boolean {
-        val service = MirrorTouchAccessibilityService.instance ?: return false
+        val bridge = remote ?: return
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             val display = getSystemService(android.hardware.display.DisplayManager::class.java)
-                .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return false
-            val metrics = android.util.DisplayMetrics()
-            display.getRealMetrics(metrics)
-            touchSourceWidth = metrics.widthPixels
-            touchSourceHeight = metrics.heightPixels
-            if (touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return
+            val mode = display.mode
+            touchPhysicalWidth = mode.physicalWidth
+            touchPhysicalHeight = mode.physicalHeight
+            val logical = android.util.DisplayMetrics()
+            display.getRealMetrics(logical)
+            touchSourceWidth = logical.widthPixels
+            touchSourceHeight = logical.heightPixels
+            if (touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0 ||
+                touchSourceWidth <= 0 || touchSourceHeight <= 0) return
             touchScale = minOf(
-                surfaceWidth.toFloat() / touchSourceWidth,
-                surfaceHeight.toFloat() / touchSourceHeight
+                surfaceWidth.toFloat() / touchPhysicalWidth,
+                surfaceHeight.toFloat() / touchPhysicalHeight
             )
-            touchOffsetX = (surfaceWidth - touchSourceWidth * touchScale) / 2f
-            touchOffsetY = (surfaceHeight - touchSourceHeight * touchScale) / 2f
+            touchOffsetX = (surfaceWidth - touchPhysicalWidth * touchScale) / 2f
+            touchOffsetY = (surfaceHeight - touchPhysicalHeight * touchScale) / 2f
         }
-        if (touchScale <= 0f || touchSourceWidth <= 0 || touchSourceHeight <= 0) return false
-        val sx = ((event.x - touchOffsetX) / touchScale)
+        if (touchScale <= 0f || touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0 ||
+            touchSourceWidth <= 0 || touchSourceHeight <= 0) return
+
+        val rawX = (event.x - touchOffsetX) / touchScale
+        val rawY = (event.y - touchOffsetY) / touchScale
+        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
+            (rawX < 0f || rawY < 0f || rawX >= touchPhysicalWidth || rawY >= touchPhysicalHeight)
+        ) {
+            touchActive = false
+            return
+        }
+        val physicalX = rawX.coerceIn(0f, (touchPhysicalWidth - 1).toFloat())
+        val physicalY = rawY.coerceIn(0f, (touchPhysicalHeight - 1).toFloat())
+        val logicalX = (physicalX * touchSourceWidth / touchPhysicalWidth)
             .coerceIn(0f, (touchSourceWidth - 1).toFloat())
-        val sy = ((event.y - touchOffsetY) / touchScale)
+        val logicalY = (physicalY * touchSourceHeight / touchPhysicalHeight)
             .coerceIn(0f, (touchSourceHeight - 1).toFloat())
-        return when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> {
-                val inside = event.x >= touchOffsetX && event.y >= touchOffsetY &&
-                    event.x < touchOffsetX + touchSourceWidth * touchScale &&
-                    event.y < touchOffsetY + touchSourceHeight * touchScale
-                accessibilityTouchActive = inside && service.forwardTouch(MotionEvent.ACTION_DOWN, sx, sy)
-                accessibilityTouchActive
-            }
-            MotionEvent.ACTION_MOVE -> accessibilityTouchActive &&
-                service.forwardTouch(MotionEvent.ACTION_MOVE, sx, sy)
-            MotionEvent.ACTION_UP -> {
-                val active = accessibilityTouchActive
-                if (active) service.forwardTouch(MotionEvent.ACTION_UP, sx, sy)
-                accessibilityTouchActive = false
-                active
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                val active = accessibilityTouchActive
-                if (active) service.forwardTouch(MotionEvent.ACTION_CANCEL, sx, sy)
-                accessibilityTouchActive = false
-                active
-            }
-            else -> false
-        }
+
+        val action = event.actionMasked
+        if (action == MotionEvent.ACTION_DOWN) touchActive = true
+        if (!touchActive) return
+        val accepted = runCatching { bridge.sendTouchEvent(action, logicalX, logicalY) }.getOrDefault(false)
+        if (!accepted && action == MotionEvent.ACTION_DOWN) touchActive = false
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchActive = false
+    }
+
+    private fun showAccessibilitySubmitted() {
+        handler.removeCallbacks(hideTouchStatus)
+        updateStatus(
+            "Shizuku 注入失败：$lastShizukuFailureDetail\\n" +
+            "无障碍手势已提交，正在等待系统回调……"
+        )
+    }
+
+    private fun showTouchFailure(bridge: IPrivilegedShell) {
+        handler.removeCallbacks(hideTouchStatus)
+        val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
+        updateStatus("触摸未通过系统确认：$detail")
+    }
+
+    private val hideTouchStatus = Runnable {
+        if (::statusView.isInitialized && attached) statusView.visibility = View.GONE
+    }
+
+    private fun showTouchDelivered(bridge: IPrivilegedShell) {
+        handler.removeCallbacks(hideTouchStatus)
+        val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
+        updateStatus("触摸事件已进入异步输入队列：$detail；目标应用执行结果未确认")
+        handler.postDelayed(hideTouchStatus, 1_300L)
     }
 
     private fun hideSystemBars() {
         val decor = window.peekDecorView() ?: return
         if (!decor.isAttachedToWindow) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            decor.windowInsetsController?.let { controller ->
-                controller.hide(WindowInsets.Type.systemBars())
-                controller.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            }
+            val controller = decor.windowInsetsController
+            controller?.hide(WindowInsets.Type.systemBars())
+            controller?.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         } else {
             @Suppress("DEPRECATION")
             decor.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
@@ -335,16 +254,73 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
     }
 
     private fun ensureBound() {
-        if (!Shizuku.pingBinder()) return
+        if (!Shizuku.pingBinder()) {
+            updateStatus("等待 Shizuku 服务……")
+            return
+        }
         if (remote != null || bindingRequested) return
-        if (runCatching { Shizuku.checkSelfPermission() }.getOrDefault(PackageManager.PERMISSION_DENIED) != PackageManager.PERMISSION_GRANTED) return
+        if (runCatching { Shizuku.checkSelfPermission() }.getOrDefault(PackageManager.PERMISSION_DENIED) != PackageManager.PERMISSION_GRANTED) {
+            updateStatus("缺少 Shizuku 授权，请返回主应用完成授权。")
+            return
+        }
         try {
             bindingRequested = true
             Shizuku.bindUserService(args, connection)
-        } catch (_: Throwable) {
+            updateStatus("正在连接显示镜像服务……")
+        } catch (t: Throwable) {
             bindingRequested = false
+            updateStatus("连接服务失败：${t.javaClass.simpleName}: ${t.message}")
+            retryAttachLater()
         }
     }
+
+    private fun scheduleAttach() {
+        handler.removeCallbacks(retry)
+        handler.post(retry)
+    }
+
+    private fun tryAttach() {
+        if (isFinishing || isDestroyed || attached) return
+        if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) {
+            retryAttachLater("等待外屏 Surface……")
+            return
+        }
+        val bridge = remote
+        if (bridge == null) {
+            ensureBound()
+            retryAttachLater("等待镜像服务连接……")
+            return
+        }
+        try {
+            val result = bridge.attachCoverSurface(surfaceView.surfaceControl, surfaceWidth, surfaceHeight)
+            updateStatus(result)
+            if (result.startsWith("内屏画面镜像已附加")) {
+                attached = true
+                retries = 0
+                statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
+            } else {
+                attached = false
+                retryAttachLater()
+            }
+        } catch (t: Throwable) {
+            attached = false
+            updateStatus("画面附加失败：${t.javaClass.simpleName}: ${t.message}")
+            retryAttachLater()
+        }
+    }
+
+    private fun retryAttachLater(message: String? = null) {
+        if (message != null) updateStatus(message)
+        retries++
+        if (retries <= 50) handler.postDelayed(retry, 100L)
+    }
+
+    private fun detachQuietly() {
+        runCatching { remote?.detachCoverSurface() }
+    }
+
+    // Keep the mirror unobstructed: no status banners or touch-result text over the image.
+    private fun updateStatus(message: String) = Unit
 
     companion object {
         const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
