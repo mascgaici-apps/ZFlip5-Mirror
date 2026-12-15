@@ -1,16 +1,20 @@
 package com.zflip5.mirror
 
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.view.Gravity
+import android.view.accessibility.AccessibilityManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -24,9 +28,9 @@ import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * Single-purpose launcher: obtain Shizuku permission, then mirror logical
- * display 0 into a SurfaceView hosted on Samsung cover display 1.
- * No fold-state override and no touch interception are performed here.
+ * Single-purpose launcher. Accessibility is checked first because it is the
+ * supported single-finger input route; Shizuku is checked only after the user
+ * has enabled the service in Android Settings.
  */
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -35,6 +39,7 @@ class MainActivity : Activity() {
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
     private var dialogShowing = false
+    private var accessibilitySettingsOpened = false
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -62,7 +67,7 @@ class MainActivity : Activity() {
                 return
             }
             remote = bridge
-            showStatus("授权完成，正在把内屏画面连接到外屏……")
+            showStatus("权限已具备，正在把内屏画面连接到外屏……")
             Thread {
                 val result = runCatching { bridge.startInnerMirror() }
                     .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
@@ -93,7 +98,7 @@ class MainActivity : Activity() {
         if (requestCode == REQUEST_CODE) {
             permissionRequesting.set(false)
             if (grantResult == PackageManager.PERMISSION_GRANTED) bindShell()
-            else showStatus("未获得 Shizuku 授权。请允许后重新打开本应用。")
+            else showStatus("未获得 Shizuku 授权。允许授权后会自动继续。")
         }
     }
 
@@ -104,7 +109,7 @@ class MainActivity : Activity() {
             textSize = 16f
             setTextIsSelectable(true)
             setPadding(28, 28, 28, 28)
-            text = "Z Flip5 Mirror\n\n正在准备内屏画面外显……"
+            text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -131,6 +136,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (!::status.isInitialized || dialogShowing) return
+        // Returning from Android's Accessibility page re-checks the real system state.
         beginPermissionFlow()
     }
 
@@ -146,15 +152,87 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    private fun accessibilityComponent(): ComponentName =
+        ComponentName(this, MirrorTouchAccessibilityService::class.java)
+
+    private fun isAccessibilityServiceInstalled(): Boolean {
+        val manager = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val expected = accessibilityComponent()
+        return runCatching {
+            manager.installedAccessibilityServiceList.any { info ->
+                val service = info.resolveInfo.serviceInfo
+                ComponentName(service.packageName, service.name) == expected
+            }
+        }.getOrDefault(false)
+    }
+
+    private fun isAccessibilityServiceEnabled(): Boolean {
+        val manager = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
+        val expected = accessibilityComponent()
+        return runCatching {
+            manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
+                .any { info ->
+                    val service = info.resolveInfo.serviceInfo
+                    ComponentName(service.packageName, service.name) == expected
+                }
+        }.getOrDefault(false)
+    }
+
+    private fun promptAccessibilitySettings(installed: Boolean) {
+        if (dialogShowing || isFinishing) return
+        dialogShowing = true
+        val message = if (installed) {
+            "系统已经识别到“Z Flip5 Mirror 外屏触控”，但它还没有启用。请在无障碍已安装的应用中找到该服务并打开开关。返回本应用后会自动检查并继续。"
+        } else {
+            "系统当前没有列出本应用的外屏触控服务。新版已补齐服务注册信息。请打开无障碍设置检查“已安装的应用”列表；如果仍然找不到“Z Flip5 Mirror 外屏触控”，请返回本应用并把当前页面显示的诊断信息发给我，不要反复尝试触摸。"
+        }
+        AlertDialog.Builder(this)
+            .setTitle(if (installed) "需要开启外屏触控服务" else "系统尚未识别无障碍服务")
+            .setMessage(message)
+            .setPositiveButton("前往无障碍设置") { _, _ ->
+                dialogShowing = false
+                accessibilitySettingsOpened = true
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { showStatus("无法打开无障碍设置：${it.message}") }
+            }
+            .setNegativeButton("稍后") { _, _ -> dialogShowing = false }
+            .setOnCancelListener { dialogShowing = false }
+            .show()
+    }
+
     private fun beginPermissionFlow() {
-        if (isFinishing || !::status.isInitialized) return
+        if (isFinishing || !::status.isInitialized || dialogShowing) return
+
+        val installed = isAccessibilityServiceInstalled()
+        val enabled = installed && isAccessibilityServiceEnabled()
+        if (!enabled) {
+            val manager = getSystemService(ACCESSIBILITY_SERVICE) as AccessibilityManager
+            val installedCount = runCatching { manager.installedAccessibilityServiceList.size }.getOrDefault(-1)
+            val enabledCount = runCatching {
+                manager.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK).size
+            }.getOrDefault(-1)
+            val component = accessibilityComponent().flattenToShortString()
+            showStatus(
+                "外屏触控服务尚未就绪。\n" +
+                    "服务注册：${if (installed) "系统已识别" else "系统未识别"}\n" +
+                    "服务开关：${if (enabled) "已开启" else "未开启"}\n" +
+                    "系统已安装无障碍服务数：$installedCount\n" +
+                    "当前已启用服务数：$enabledCount\n" +
+                    "服务组件：$component\n\n" +
+                    "请先完成无障碍服务设置，镜像和触控不会在此之前启动。"
+            )
+            promptAccessibilitySettings(installed)
+            return
+        }
+
+        accessibilitySettingsOpened = false
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
-            showStatus("需要 Shizuku 提供显示镜像权限。请先启动 Shizuku。")
+            showStatus("外屏触控已授权。还需要启动 Shizuku 提供内屏显示控制，请启动 Shizuku 后返回本应用。")
             if (!dialogShowing) {
                 dialogShowing = true
                 AlertDialog.Builder(this)
                     .setTitle("需要启动 Shizuku")
-                    .setMessage("首次使用需要 Shizuku ADB Shell 授权。启动 Shizuku 后返回本应用即可自动继续。")
+                    .setMessage("外屏触控服务已开启。首次使用还需要 Shizuku ADB Shell 授权；启动 Shizuku 后返回本应用即可自动继续。")
                     .setPositiveButton("打开 Shizuku") { _, _ ->
                         dialogShowing = false
                         val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
@@ -167,12 +245,13 @@ class MainActivity : Activity() {
             }
             return
         }
+
         val granted = runCatching {
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         }.getOrDefault(false)
         if (!granted) {
             if (permissionRequesting.compareAndSet(false, true)) {
-                showStatus("正在请求 Shizuku 授权……")
+                showStatus("外屏触控已开启，正在请求 Shizuku 授权……")
                 runCatching { Shizuku.requestPermission(REQUEST_CODE) }
                     .onFailure {
                         permissionRequesting.set(false)
@@ -221,8 +300,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 11
-        private const val APP_VERSION = "1.5.7"
+        private const val USER_SERVICE_VERSION = 12
+        private const val APP_VERSION = "1.5.8"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
