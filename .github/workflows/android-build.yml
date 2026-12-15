@@ -1,4 +1,5 @@
 name: Android signed build
+# Rebuild the current shell-input replay source revision.
 
 on:
   push:
