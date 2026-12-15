@@ -62,7 +62,7 @@ jobs:
           EXPECTED="9379033c99520d6c90db4d220a1f0872ad92de695539d8ab0e8863229059095f"
           KEYTOOL="$JAVA_HOME/bin/keytool"
           LIST="$("$KEYTOOL" -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD")"
-          MATCHES="$(printf '%s\\n' "$LIST" | awk -v expected="$EXPECTED" '
+          MATCHES="$(printf '%s\n' "$LIST" | awk -v expected="$EXPECTED" '
             /^Alias name: / { alias=substr($0, index($0, ": ") + 2) }
             /^Entry type: PrivateKeyEntry/ { private_entry=1; next }
             /^Entry type:/ { private_entry=0 }
@@ -72,14 +72,14 @@ jobs:
               if (tolower(fingerprint) == expected) print alias
             }
           ')"
-          COUNT="$(printf '%s\\n' "$MATCHES" | sed '/^$/d' | wc -l | tr -d ' ')"
+          COUNT="$(printf '%s\n' "$MATCHES" | sed '/^$/d' | wc -l | tr -d ' ')"
           if [ "$COUNT" -ne 1 ]; then
             echo "Expected exactly one private key matching the organization certificate; found $COUNT."
             echo "Available keystore aliases and certificate fingerprints:"
-            printf '%s\\n' "$LIST" | awk '/^Alias name: / || /^Entry type: / || /^SHA256: /'
+            printf '%s\n' "$LIST" | awk '/^Alias name: / || /^Entry type: / || /^SHA256: /'
             exit 1
           fi
-          RESOLVED_ALIAS="$(printf '%s\\n' "$MATCHES" | sed -n '1p')"
+          RESOLVED_ALIAS="$(printf '%s\n' "$MATCHES" | sed -n '1p')"
           echo "SIGNING_KEY_ALIAS=$RESOLVED_ALIAS" >> "$GITHUB_ENV"
           echo "Resolved the unique private-key alias by the pinned organization certificate fingerprint."
 
