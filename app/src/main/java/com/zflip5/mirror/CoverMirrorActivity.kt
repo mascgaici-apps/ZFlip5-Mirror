@@ -279,7 +279,7 @@ class CoverMirrorActivity : Activity() {
 
     private fun showAccessibilityDelivered() {
         handler.removeCallbacks(hideTouchStatus)
-        updateStatus("辅助功能手势已提交到内屏 Display 0")
+        updateStatus("辅助功能手势已提交到系统，目标应用执行结果尚未确认")
         handler.postDelayed(hideTouchStatus, 1_300L)
     }
 
