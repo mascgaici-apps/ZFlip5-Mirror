@@ -33,9 +33,11 @@
 - Shell 命令采用白名单；包含受限的设备状态切换/恢复命令，以及只读的 wm、dumpsys display、dumpsys window displays、SurfaceFlinger display-id 和 InputManager 诊断。
 - 已增加显示参数快照本地持久化，并生成恢复命令预览；读取失败时禁止生成可能误清除用户设置的重置命令。
 - 已增加应用图标。
-- 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。\n- 新增 SurfaceFlinger 物理显示器镜像实验：运行时读取物理显示器 ID，用户确认枚举顺序后调用 Android 16 SurfaceFlinger transaction 1044 尝试将第一物理显示器镜像到第二物理显示器；提供显式停止镜像操作。命令送达不代表画面成功，必须由真机观察确认。Android 15 / 三星定制系统可能不支持该事务。
+- 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。
+- 新增 SurfaceFlinger 物理显示器镜像实验：运行时读取物理显示器 ID，用户确认枚举顺序后调用 Android 16 SurfaceFlinger transaction 1044 尝试将第一物理显示器镜像到第二物理显示器；提供显式停止镜像操作。命令送达不代表画面成功，必须由真机观察确认。Android 15 / 三星定制系统可能不支持该事务。
 - 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID / 合成层、InputManager viewport、DeviceStateManager 内部状态、USB/Type-C 连接状态、cmd display 帮助、screenrecord 与 screencap 的显示选择参数，用于分析逻辑显示器到物理屏幕的映射、触控路由与有线视频能力。
-- 本版本修复了 DeviceStateManager 与 Display.uniqueId 对非公开 SDK API 的直接编译引用，改为反射探测并允许缺失。\n- 尚未完成本版本 Android 构建与真机验证；SurfaceFlinger 镜像事务是否被三星固件接受、是否实际把内屏画面送到外屏，仍需设备运行验证。
+- 本版本修复了 DeviceStateManager 与 Display.uniqueId 对非公开 SDK API 的直接编译引用，改为反射探测并允许缺失。
+- 尚未完成本版本 Android 构建与真机验证；SurfaceFlinger 镜像事务是否被三星固件接受、是否实际把内屏画面送到外屏，仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
 
