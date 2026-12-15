@@ -64,5 +64,6 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
                 "cmd package check-permission android.permission.INJECT_EVENTS com.android.shell",
                 "cmd package check-permission android.permission.CONTROL_DEVICE_STATE com.android.shell"
             ) ||
+            command.matches(Regex("""service call SurfaceFlinger 1044 i64 [012]( i64 [0-9]+){0,2}""")) ||
             command == "id"
 }
