@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 57
-        versionName = "1.5.17-surfacecontrol-live-input"
+        versionCode = 58
+        versionName = "1.5.18-touch-diagnostics"
     }
 
     buildFeatures {
