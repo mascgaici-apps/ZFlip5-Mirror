@@ -348,6 +348,9 @@ class MainActivity : Activity() {
                         Thread {
                             val command = "service call SurfaceFlinger 1044 i64 0 i64 $source i64 $target"
                             val result = shell.execute(command)
+                            // Keep the destination ID so the stop action can target only this mirror.
+                            getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
+                                .edit().putLong("target_display_id", target).apply()
                             Thread.sleep(900)
                             val after = shell.execute("dumpsys SurfaceFlinger --display-id")
                             runOnUiThread {
@@ -379,12 +382,22 @@ class MainActivity : Activity() {
 
     private fun stopPhysicalDisplayMirror() {
         val shell = privilegedShell ?: return appendMessage("尚未连接特权 Shell。请先连接 Shizuku。")
-        report.text = "正在请求 SurfaceFlinger 停止物理显示器镜像……"
+        val prefs = getSharedPreferences("physical_display_mirror", MODE_PRIVATE)
+        val target = prefs.getLong("target_display_id", Long.MIN_VALUE)
+        if (target == Long.MIN_VALUE) {
+            return appendMessage("没有本应用记录的镜像目标显示器 ID。为避免误关闭系统或其他应用建立的镜像，本次不执行全局停止命令。")
+        }
+        report.text = "正在请求 SurfaceFlinger 停止目标显示器 $target 的镜像……"
         Thread {
-            val result = shell.execute("service call SurfaceFlinger 1044 i64 1")
+            // AOSP transaction 1044 command 1 requires the destination physical display ID.
+            val command = "service call SurfaceFlinger 1044 i64 1 i64 $target"
+            val result = shell.execute(command)
             val after = shell.execute("dumpsys SurfaceFlinger --display-id")
             runOnUiThread {
-                report.text = "停止物理显示器镜像命令：\nservice call SurfaceFlinger 1044 i64 1\n\n执行结果：\n$result\n\n物理显示器状态：\n$after\n\n请确认外屏已恢复原显示。"
+                val sent = result.startsWith("exit=0\n") && !result.contains("SecurityException", true)
+                if (sent) prefs.edit().remove("target_display_id").apply()
+                report.text = "停止物理显示器镜像命令：\n$command\n\n执行结果：\n$result\n\n物理显示器状态：\n$after\n\n" +
+                    if (sent) "停止请求已送达；请确认外屏已恢复原显示。" else "停止请求失败，保留目标 ID 以便重试。"
             }
         }.start()
     }
