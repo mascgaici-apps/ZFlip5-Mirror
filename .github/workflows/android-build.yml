@@ -16,6 +16,7 @@ jobs:
       SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
       SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
       SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+      EXPECTED_SIGNING_CERT_SHA256: "551159e9235155c520a0a71e5c6fd2ac77c145eb3aaa2d3ae32618c6e396b776"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -65,7 +66,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          EXPECTED="9379033c99520d6c90db4d220a1f0872ad92de695539d8ab0e8863229059095f"
+          EXPECTED="$EXPECTED_SIGNING_CERT_SHA256"
           KEYTOOL="$JAVA_HOME/bin/keytool"
           LIST="$("$KEYTOOL" -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD")"
           ALIASES="$(printf '%s\n' "$LIST" | awk '
@@ -112,7 +113,7 @@ jobs:
           test -x "$APKSIGNER"
           "$APKSIGNER" verify --verbose --print-certs "$APK"
           ACTUAL="$("$APKSIGNER" verify --print-certs "$APK" | awk -F': ' '/Signer #1 certificate SHA-256 digest/ {print tolower($2); exit}')"
-          EXPECTED="9379033c99520d6c90db4d220a1f0872ad92de695539d8ab0e8863229059095f"
+          EXPECTED="$EXPECTED_SIGNING_CERT_SHA256"
           test "$ACTUAL" = "$EXPECTED" || { echo "Signing certificate mismatch; refusing to publish APK."; exit 1; }
 
       - name: Upload signed APK
