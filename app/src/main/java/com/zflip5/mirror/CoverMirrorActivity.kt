@@ -47,7 +47,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(7)
+            .version(8)
     }
 
     private val connection = object : ServiceConnection {
@@ -111,6 +111,8 @@ class CoverMirrorActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         if (isFinishing) {
             detachQuietly()
+            // Restore Samsung's normal hinge-driven display state when the mirror session ends.
+            runCatching { remote?.restoreDeviceState() }
             if (bindingRequested || remote != null) {
                 runCatching { Shizuku.unbindUserService(args, connection, true) }
             }
