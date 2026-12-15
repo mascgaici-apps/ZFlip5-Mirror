@@ -215,31 +215,6 @@ class CoverMirrorActivity : Activity() {
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchActive = false
     }
 
-    private fun showAccessibilitySubmitted() {
-        handler.removeCallbacks(hideTouchStatus)
-        updateStatus(
-            "Shizuku 注入失败：$lastShizukuFailureDetail\\n" +
-            "无障碍手势已提交，正在等待系统回调……"
-        )
-    }
-
-    private fun showTouchFailure(bridge: IPrivilegedShell) {
-        handler.removeCallbacks(hideTouchStatus)
-        val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
-        updateStatus("触摸未通过系统确认：$detail")
-    }
-
-    private val hideTouchStatus = Runnable {
-        if (::statusView.isInitialized && attached) statusView.visibility = View.GONE
-    }
-
-    private fun showTouchDelivered(bridge: IPrivilegedShell) {
-        handler.removeCallbacks(hideTouchStatus)
-        val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
-        updateStatus("触摸事件已进入异步输入队列：$detail；目标应用执行结果未确认")
-        handler.postDelayed(hideTouchStatus, 1_300L)
-    }
-
     private fun hideSystemBars() {
         val decor = window.peekDecorView() ?: return
         if (!decor.isAttachedToWindow) return
