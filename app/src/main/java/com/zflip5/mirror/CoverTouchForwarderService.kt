@@ -106,15 +106,26 @@ class CoverTouchForwarderService : AccessibilityService() {
 
         val newCoverId = cover.first.first
         val newInnerId = inner.first.first
-        if (controller != null && coverDisplayId == newCoverId && innerDisplayId == newInnerId) return
+        val newSourceWidth = cover.first.second
+        val newSourceHeight = cover.first.third
+        val newTargetWidth = inner.first.second
+        val newTargetHeight = inner.first.third
+        if (controller != null &&
+            coverDisplayId == newCoverId &&
+            innerDisplayId == newInnerId &&
+            sourceWidth == newSourceWidth &&
+            sourceHeight == newSourceHeight &&
+            targetWidth == newTargetWidth &&
+            targetHeight == newTargetHeight
+        ) return
 
         unregisterController()
         coverDisplayId = newCoverId
         innerDisplayId = newInnerId
-        sourceWidth = cover.first.second
-        sourceHeight = cover.first.third
-        targetWidth = inner.first.second
-        targetHeight = inner.first.third
+        sourceWidth = newSourceWidth
+        sourceHeight = newSourceHeight
+        targetWidth = newTargetWidth
+        targetHeight = newTargetHeight
 
         scale = min(sourceWidth.toFloat() / targetWidth, sourceHeight.toFloat() / targetHeight)
         if (scale <= 0f) {
