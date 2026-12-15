@@ -26,6 +26,7 @@ class DisplayInventory(private val context: Context) {
                 appendDisplay(index, display)
                 appendLine()
             }
+            appendLine(DeviceStateInventory(context).buildReport())
             appendLine("说明：本页只读取 Android 公共 Display 信息，不修改分辨率、密度或折叠状态。")
         }
     }
