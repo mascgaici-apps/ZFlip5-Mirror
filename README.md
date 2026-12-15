@@ -33,13 +33,15 @@
 - Shell 命令采用白名单；包含受限的设备状态切换/恢复命令，以及只读的 wm、dumpsys display、dumpsys window displays、SurfaceFlinger display-id 和 InputManager 诊断。
 - 已增加显示参数快照本地持久化，并生成恢复命令预览；读取失败时禁止生成可能误清除用户设置的重置命令。
 - 已增加应用图标。
-- 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。\n- 切换后自动采集 DisplayManager、dumpsys display、WindowManager displays 信息，用于确认内屏显示管线是否保持活动、窗口是否仍绑定正确 Display。\n- 尚未完成 Android 构建与真机验证；三星固件上的真实双屏点亮结果仍需设备运行验证。
+- 已增加显式的“切换为系统展开状态”和“恢复进入前设备状态”操作；切换前持久化原始状态，退出恢复时核验原始 override 是否恢复。
+- 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID 和 InputManager viewport，用于分析逻辑显示器到物理屏幕的映射及触控路由。
+- 尚未完成 Android 构建与真机验证；三星固件上的真实双屏点亮结果仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
 
 - applicationId 固定为 com.zflip5.mirror。
 - 之前组织正式证书 SHA-256：9379033c99520d6c90db4d220a1f0872ad92de695539d8ab0e8863229059095f。
-- versionCode 从历史版本 18 递增至 21，确保系统允许升级。
+- versionCode 从历史版本 18 递增至 22，确保系统允许升级。
 - GitHub Actions 从组织 Secrets 读取 SIGNING_KEYSTORE_BASE64、SIGNING_STORE_PASSWORD、SIGNING_KEY_ALIAS、SIGNING_KEY_PASSWORD；签名后必须核验 SHA-256 与上述指纹完全一致，失败则不发布 APK。
 - 禁止把 debug APK 或不同证书签名的 APK 交付为可覆盖安装测试版。
 
