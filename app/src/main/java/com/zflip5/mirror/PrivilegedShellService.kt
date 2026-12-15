@@ -64,7 +64,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun getInputViewportOrientation(): Int {
         val dump = runCommand("/system/bin/dumpsys", "input")
         val viewport = dump.lineSequence().firstOrNull { it.contains("Viewport") && it.contains("displayId=0") } ?: return -1
-        val match = Regex("orientation=(\\\\d+)").find(viewport)
+        val match = Regex("orientation=(\\d+)").find(viewport)
         return match?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..3 } ?: -1
     }
 
