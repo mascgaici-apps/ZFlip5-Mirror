@@ -25,6 +25,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var gestureLastY = 0f
     private var gestureDownTime = 0L
     @Volatile private var lastTouchResult = "尚未转发触摸"
+    @Volatile private var deviceStateOverridden = false
 
     constructor() : super()
     constructor(context: Context) : super() { appContext = context.applicationContext }
@@ -32,15 +33,27 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun getUid(): Int = Process.myUid()
 
     override fun startInnerMirror(): String {
+        // Match the proven Z Flip cover-mirroring route: keep the inner logical display active
+        // while folded so accessibility gestures can be dispatched to Display 0.
+        val state = runCommand("/system/bin/cmd", "device_state", "state", "4")
+        deviceStateOverridden = state.startsWith("exit=0")
         val enable = runCommand("/system/bin/cmd", "display", "enable-display", COVER_DISPLAY_ID)
-        try { Thread.sleep(350L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        try { Thread.sleep(650L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
         val launch = runCommand("/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
             "-a", ACTION_SHOW, "-n", COVER_COMPONENT)
         return buildString {
             appendLine("正在请求内屏画面投射到外屏。")
+            appendLine("内屏活动状态：${summarize(state)}")
             appendLine("外屏显示器启用：${summarize(enable)}")
             append("外屏镜像窗口：${summarize(launch)}")
         }
+    }
+
+    override fun restoreDeviceState(): String = synchronized(mirrorLock) {
+        if (!deviceStateOverridden) return@synchronized "无需恢复设备折叠状态。"
+        val result = runCommand("/system/bin/cmd", "device_state", "state", "reset")
+        if (result.startsWith("exit=0")) deviceStateOverridden = false
+        "设备折叠状态恢复：${summarize(result)}"
     }
 
     override fun attachCoverSurface(hostSurface: SurfaceControl, hostWidth: Int, hostHeight: Int): String =
