@@ -265,7 +265,9 @@ class MainActivity : Activity() {
                     appendLine("thread=${thread.name}")
                     appendLine("time=${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
                     appendLine("exception=${error.javaClass.name}: ${error.message}")
-                    error.printStackTrace(java.io.PrintWriter(this))
+                    val trace = java.io.StringWriter()
+                    error.printStackTrace(java.io.PrintWriter(trace))
+                    append(trace.toString())
                 }
                 File(filesDir, "last_crash.txt").writeText(report)
             }
