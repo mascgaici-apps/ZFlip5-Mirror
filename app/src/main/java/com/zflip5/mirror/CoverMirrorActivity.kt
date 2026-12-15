@@ -168,7 +168,7 @@ class CoverMirrorActivity : Activity() {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 touchActive = send(MotionEvent.ACTION_DOWN)
-                if (!touchActive) showTouchFailure(bridge)
+                if (!touchActive) showTouchFailure(bridge) else showTouchDelivered(bridge)
             }
             MotionEvent.ACTION_MOVE -> {
                 if (touchActive && !send(MotionEvent.ACTION_MOVE)) {
@@ -188,8 +188,20 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun showTouchFailure(bridge: IPrivilegedShell) {
+        handler.removeCallbacks(hideTouchStatus)
         val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
         updateStatus("触摸未通过系统确认：$detail")
+    }
+
+    private val hideTouchStatus = Runnable {
+        if (::statusView.isInitialized && attached) statusView.visibility = View.GONE
+    }
+
+    private fun showTouchDelivered(bridge: IPrivilegedShell) {
+        handler.removeCallbacks(hideTouchStatus)
+        val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
+        updateStatus("触摸已完成目标窗口分发：$detail")
+        handler.postDelayed(hideTouchStatus, 1_300L)
     }
 
     private fun hideSystemBars() {
