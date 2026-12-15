@@ -212,7 +212,14 @@ class MainActivity : Activity() {
                         appendLine(result)
                         appendLine("切换后系统状态：")
                         appendLine(after)
-                        appendLine("原始状态快照已保存。")
+                        val committedAfter = Regex("""Committed state:.*?identifier=(\\d+)""")
+                            .find(after)?.groupValues?.get(1)?.toIntOrNull()
+                        val applied = result.startsWith("exit=0\\n") && committedAfter == target.id
+                        if (applied) {
+                            appendLine("系统已确认进入目标状态；原始状态快照保留，可随时恢复。")
+                        } else {
+                            appendLine("系统尚未确认进入目标状态；原始快照保留，请先恢复或检查权限。")
+                        }
                         appendLine("请观察折叠机身是否仍保持折叠，以及内屏、外屏是否同时点亮。")
                         appendLine("若显示异常，点击“恢复进入前的设备状态”。")
                     }
