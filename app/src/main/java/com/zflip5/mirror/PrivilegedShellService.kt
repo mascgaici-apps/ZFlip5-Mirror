@@ -44,6 +44,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var serverInfo = "输入进程信息尚未返回"
     @Volatile private var lastCoverEvent = "尚无外屏触摸事件"
     @Volatile private var lastServerAck = "尚无输入 ACK"
+    @Volatile private var firstServerAck = "尚无首个输入 ACK"
+    @Volatile private var touchMappingInfo = "尚无坐标映射信息"
     @Volatile private var diagnosticModeArmed = true
     @Volatile private var activeGestureMode = 0
     @Volatile private var deviceStateOverridden = false
@@ -69,6 +71,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine("输入服务：" + serverInfo)
             appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
+            appendLine("坐标映射参数：" + touchMappingInfo)
+            appendLine("首个系统 ACK：" + firstServerAck)
             appendLine("最近外屏事件：" + lastCoverEvent)
             appendLine("最近系统ACK：" + lastServerAck)
             appendLine("最近通道状态：" + lastTouchResult)
@@ -312,6 +316,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                             if (fields.size == 3 && fields[0] == "ACK") {
                                 if (fields[1] == "1") serverAckCount.incrementAndGet() else serverRejectCount.incrementAndGet()
                                 lastServerAck = line
+                                if (firstServerAck == "尚无首个输入 ACK") firstServerAck = line
                                 lastTouchResult = if (fields[1] == "1") "系统输入注入成功：" + fields[2] else "系统输入注入失败：" + fields[2]
                             } else if (line.startsWith("INFO|")) {
                                 serverInfo = line.removePrefix("INFO|")
@@ -333,7 +338,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     override fun sendTouchEvent(
         action: Int, x: Float, y: Float, coverX: Float, coverY: Float,
-        coverWidth: Int, coverHeight: Int
+        coverWidth: Int, coverHeight: Int, rotation: Int,
+        physicalWidth: Int, physicalHeight: Int, logicalWidth: Int, logicalHeight: Int
     ): Boolean = synchronized(touchLock) {
         val kind = when (action) {
             android.view.MotionEvent.ACTION_DOWN -> 'D'
@@ -345,6 +351,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         if (kind == 'D' && !ensureTouchServerLocked()) return@synchronized false
         if (kind == 'D') activeGestureMode = if (diagnosticModeArmed) 2 else 0
         coverEventCount.incrementAndGet()
+        touchMappingInfo = "rotation=" + rotation + " physical=" + physicalWidth + "x" + physicalHeight + " logical=" + logicalWidth + "x" + logicalHeight
         lastCoverEvent = "kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
         if (touchWriter == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
