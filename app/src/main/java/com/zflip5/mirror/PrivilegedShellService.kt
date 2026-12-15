@@ -7,6 +7,7 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.SurfaceControl
 import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 
 /**
  * Shizuku UserService. Mirrors logical display 0 into the cover SurfaceView
@@ -18,6 +19,12 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
     private val touchLock = Any()
     private var coverPointerActive = false
+    private var gestureStartX = 0f
+    private var gestureStartY = 0f
+    private var gestureLastX = 0f
+    private var gestureLastY = 0f
+    private var gestureDownTime = 0L
+    @Volatile private var lastTouchResult = "尚未转发触摸"
 
     constructor() : super()
     constructor(context: Context) : super() { appContext = context.applicationContext }
@@ -84,15 +91,17 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
 
     /**
-     * Map one-finger touch coordinates from the fit-center preview back to
-     * the source display. Injection is asynchronous to keep the cover UI responsive.
+     * Forward a complete cover-screen gesture through Android's native
+     * shell input command. This avoids hidden IInputManager reflection, which
+     * can silently fail on Samsung/Android builds even when Shizuku is granted.
+     *
+     * The gesture is replayed on Display 0 when the finger is lifted. A tap
+     * becomes "input tap"; drags, scrolling and long-presses become "input swipe".
      */
     override fun injectCoverTouch(
         action: Int, x: Float, y: Float, downTime: Long, eventTime: Long,
         hostWidth: Int, hostHeight: Int
     ): Boolean = synchronized(touchLock) {
-        if (action != MotionEvent.ACTION_DOWN && action != MotionEvent.ACTION_MOVE &&
-            action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL) return@synchronized false
         if (hostWidth <= 0 || hostHeight <= 0) return@synchronized false
         val context = appContext ?: return@synchronized false
         val display = context.getSystemService(DisplayManager::class.java)?.getDisplay(SOURCE_DISPLAY_ID)
@@ -105,49 +114,72 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val scale = minOf(hostWidth.toFloat() / sourceWidth, hostHeight.toFloat() / sourceHeight)
         val offsetX = (hostWidth - sourceWidth * scale) / 2f
         val offsetY = (hostHeight - sourceHeight * scale) / 2f
-        val rawSourceX = (x - offsetX) / scale
-        val rawSourceY = (y - offsetY) / scale
+        val rawX = (x - offsetX) / scale
+        val rawY = (y - offsetY) / scale
 
-        if (action == MotionEvent.ACTION_DOWN) {
-            // A tap beginning in the letterbox must not become an accidental edge tap.
-            if (rawSourceX < 0f || rawSourceY < 0f || rawSourceX >= sourceWidth || rawSourceY >= sourceHeight) {
-                coverPointerActive = false
-                return@synchronized false
+        when (action) {
+            MotionEvent.ACTION_DOWN -> {
+                if (rawX < 0f || rawY < 0f || rawX >= sourceWidth || rawY >= sourceHeight) {
+                    coverPointerActive = false
+                    return@synchronized false
+                }
+                coverPointerActive = true
+                gestureStartX = rawX
+                gestureStartY = rawY
+                gestureLastX = rawX
+                gestureLastY = rawY
+                gestureDownTime = downTime
+                true
             }
-            coverPointerActive = true
-        } else if (!coverPointerActive) {
-            return@synchronized false
-        }
+            MotionEvent.ACTION_MOVE -> {
+                if (!coverPointerActive) return@synchronized false
+                gestureLastX = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
+                gestureLastY = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
+                true
+            }
+            MotionEvent.ACTION_UP -> {
+                if (!coverPointerActive) return@synchronized false
+                gestureLastX = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
+                gestureLastY = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
+                coverPointerActive = false
 
-        // Once a gesture starts on the image, clamp moves at the image edge so an
-        // outside drag still receives a matching UP/CANCEL and cannot leave touch stuck.
-        val sourceX = rawSourceX.coerceIn(0f, (sourceWidth - 1).toFloat())
-        val sourceY = rawSourceY.coerceIn(0f, (sourceHeight - 1).toFloat())
-        var event: MotionEvent? = null
-        val injected = try {
-            event = MotionEvent.obtain(downTime, eventTime, action, sourceX, sourceY, 0)
-            event.source = InputDevice.SOURCE_TOUCHSCREEN
-            MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
-                .invoke(event, SOURCE_DISPLAY_ID)
-            val serviceManager = Class.forName("android.os.ServiceManager")
-            val getService = serviceManager.getDeclaredMethod("getService", String::class.java).apply { isAccessible = true }
-            val binder = getService.invoke(null, "input") as? android.os.IBinder ?: throw IllegalStateException("Input service unavailable")
-            val stub = Class.forName("android.hardware.input.IInputManager\$Stub")
-            val asInterface = stub.getMethod("asInterface", android.os.IBinder::class.java)
-            val inputManager = asInterface.invoke(null, binder) ?: throw IllegalStateException("Input manager unavailable")
-            val inputInterface = Class.forName("android.hardware.input.IInputManager")
-            val inject = inputInterface.getMethod("injectInputEvent", android.view.InputEvent::class.java, Int::class.javaPrimitiveType)
-            (inject.invoke(inputManager, event, INJECT_ASYNC) as? Boolean) == true
-        } catch (_: Throwable) {
-            false
-        } finally {
-            event?.recycle()
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL || (action == MotionEvent.ACTION_DOWN && !coverPointerActive)) {
-                coverPointerActive = false
+                val sx = gestureStartX.roundToInt().coerceIn(0, sourceWidth - 1)
+                val sy = gestureStartY.roundToInt().coerceIn(0, sourceHeight - 1)
+                val ex = gestureLastX.roundToInt().coerceIn(0, sourceWidth - 1)
+                val ey = gestureLastY.roundToInt().coerceIn(0, sourceHeight - 1)
+                val duration = (eventTime - gestureDownTime).coerceIn(1L, 10_000L)
+                val distance = kotlin.math.hypot((ex - sx).toDouble(), (ey - sy).toDouble())
+                val isTap = distance < 12.0 && duration < 450L
+
+                Thread({
+                    val args = if (isTap) {
+                        arrayOf("/system/bin/input", "-d", SOURCE_DISPLAY_ID.toString(), "tap", sx.toString(), sy.toString())
+                    } else {
+                        arrayOf("/system/bin/input", "-d", SOURCE_DISPLAY_ID.toString(), "swipe",
+                            sx.toString(), sy.toString(), ex.toString(), ey.toString(), duration.toString())
+                    }
+                    runCatching {
+                        val process = ProcessBuilder(*args).redirectErrorStream(true).start()
+                        val output = process.inputStream.bufferedReader().use { it.readText() }
+                        if (!process.waitFor(5, TimeUnit.SECONDS)) {
+                            process.destroyForcibly()
+                            lastTouchResult = "触摸转发超时"
+                        } else {
+                            lastTouchResult = if (process.exitValue() == 0) "触摸已发送至内屏" else
+                                "触摸转发失败(exit=${process.exitValue()}): ${output.take(180)}"
+                        }
+                    }.onFailure {
+                        lastTouchResult = "触摸转发异常：${it.javaClass.simpleName}: ${it.message}"
+                    }
+                }, "cover-touch-forward").apply { isDaemon = true; start() }
+                true
             }
+            MotionEvent.ACTION_CANCEL -> {
+                coverPointerActive = false
+                true
+            }
+            else -> false
         }
-        if (action == MotionEvent.ACTION_DOWN && !injected) coverPointerActive = false
-        injected
     }
 
     override fun detachCoverSurface(): String = synchronized(mirrorLock) {
