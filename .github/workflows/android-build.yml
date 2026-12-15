@@ -1,5 +1,5 @@
 name: Android signed build
-# Restore SurfaceControl mirroring and wire live Shizuku MotionEvent injection.
+# Keep SurfaceControl mirroring; synchronously validate and instrument the first Shizuku touch gesture.
 
 on:
   push:
@@ -131,7 +131,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.17-surfacecontrol-live-input-signed-update-v57
+          name: ZFlip5-Mirror-1.5.18-touch-diagnostics-signed-update-v58
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
