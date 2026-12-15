@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 62
-        versionName = "1.5.22-native-buffer-rotation"
+        versionCode = 63
+        versionName = "1.5.23-cover-landscape-host"
     }
 
     buildFeatures {
