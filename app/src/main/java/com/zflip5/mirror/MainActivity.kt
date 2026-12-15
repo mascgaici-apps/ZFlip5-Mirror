@@ -153,6 +153,8 @@ class MainActivity : Activity() {
             val usbDump = shell.execute("dumpsys usb")
             val displayShellHelp = shell.execute("cmd display help")
             val surfaceFlingerLayers = shell.execute("dumpsys SurfaceFlinger --list")
+            val screenRecordHelp = shell.execute("screenrecord --help")
+            val screenCapHelp = shell.execute("screencap -h")
             val mirrorPermissions = listOf(
                 "android.permission.READ_FRAME_BUFFER",
                 "android.permission.CAPTURE_VIDEO_OUTPUT",
@@ -199,6 +201,10 @@ class MainActivity : Activity() {
                     appendLine(displayShellHelp)
                     appendLine("SurfaceFlinger 合成层列表：")
                     appendLine(surfaceFlingerLayers)
+                    appendLine("系统 screenrecord 支持的显示捕获参数：")
+                    appendLine(screenRecordHelp)
+                    appendLine("系统 screencap 支持的显示参数：")
+                    appendLine(screenCapHelp)
                     appendLine("ADB Shell 原生镜像 / 触控所需权限探测：")
                     mirrorPermissions.forEach { (permission, result) ->
                         appendLine("$permission：$result")
