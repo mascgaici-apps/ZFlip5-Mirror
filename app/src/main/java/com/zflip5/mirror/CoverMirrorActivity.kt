@@ -189,7 +189,7 @@ class CoverMirrorActivity : Activity() {
                 // short-circuit the direct input route. Try shell injection first.
                 touchActive = send(MotionEvent.ACTION_DOWN)
                 if (touchActive && bridge != null) {
-                    lastShizukuFailureDetail = "Shizuku 本次 DOWN 已获系统确认"
+                    lastShizukuFailureDetail = "Shizuku DOWN 事件已进入异步输入队列"
                     showTouchDelivered(bridge)
                 } else {
                     // Preserve the exact shell/InputDispatcher result before fallback status changes.
@@ -324,7 +324,7 @@ class CoverMirrorActivity : Activity() {
     private fun showTouchDelivered(bridge: IPrivilegedShell) {
         handler.removeCallbacks(hideTouchStatus)
         val detail = runCatching { bridge.getTouchStatus() }.getOrDefault("系统未返回注入结果")
-        updateStatus("触摸已完成目标窗口分发：$detail")
+        updateStatus("触摸事件已进入异步输入队列：$detail；目标应用执行结果未确认")
         handler.postDelayed(hideTouchStatus, 1_300L)
     }
 
