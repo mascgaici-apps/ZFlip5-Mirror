@@ -389,9 +389,8 @@ class MainActivity : Activity() {
         }
         report.text = "正在请求 SurfaceFlinger 停止目标显示器 $target 的镜像……"
         Thread {
-            // AOSP transaction 1044 command 1 disables the previously mirrored destination.
-            // The AOSP binder contract consumes no additional arguments for command 1.
-            val command = "service call SurfaceFlinger 1044 i64 1"
+            // AOSP transaction 1044 command 1 reads the physical destination ID to disable.
+            val command = "service call SurfaceFlinger 1044 i64 1 i64 $target"
             val result = shell.execute(command)
             val after = shell.execute("dumpsys SurfaceFlinger --display-id")
             runOnUiThread {
