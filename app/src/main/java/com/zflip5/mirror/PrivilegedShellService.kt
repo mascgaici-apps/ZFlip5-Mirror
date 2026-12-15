@@ -52,5 +52,15 @@ class PrivilegedShellService : IPrivilegedShell.Stub() {
             command == "dumpsys usb" ||
             command == "dumpsys SurfaceFlinger --list" ||
             command == "cmd display help" ||
+            command in setOf(
+                "cmd package check-permission android.permission.READ_FRAME_BUFFER com.android.shell",
+                "cmd package check-permission android.permission.CAPTURE_VIDEO_OUTPUT com.android.shell",
+                "cmd package check-permission android.permission.ADD_MIRROR_DISPLAY com.android.shell",
+                "cmd package check-permission android.permission.ACCESS_SURFACE_FLINGER com.android.shell",
+                "cmd package check-permission android.permission.MANAGE_DISPLAYS com.android.shell",
+                "cmd package check-permission android.permission.MONITOR_INPUT com.android.shell",
+                "cmd package check-permission android.permission.INJECT_EVENTS com.android.shell",
+                "cmd package check-permission android.permission.CONTROL_DEVICE_STATE com.android.shell"
+            ) ||
             command == "id"
 }
