@@ -351,7 +351,7 @@ class MainActivity : Activity() {
         private const val REQUEST_CODE = 4205
         private const val PROJECTION_REQUEST_CODE = 4206
         private const val USER_SERVICE_VERSION = 16
-        private const val APP_VERSION = "1.5.15"
+        private const val APP_VERSION = "1.5.16"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
