@@ -49,7 +49,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(13)
+            .version(14)
     }
 
     private val connection = object : ServiceConnection {
@@ -139,6 +139,7 @@ class CoverMirrorActivity : Activity() {
             setPadding(18, 12, 18, 12)
             text = "正在连接内屏画面……"
         }
+        statusView.visibility = View.GONE
         root.addView(statusView, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         setContentView(root)
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
@@ -407,14 +408,8 @@ class CoverMirrorActivity : Activity() {
         runCatching { remote?.detachCoverSurface() }
     }
 
-    private fun updateStatus(message: String) {
-        runOnUiThread {
-            if (::statusView.isInitialized) {
-                statusView.visibility = View.VISIBLE
-                statusView.text = message
-            }
-        }
-    }
+    // Keep the mirror unobstructed: no status banners or touch-result text over the image.
+    private fun updateStatus(message: String) = Unit
 
     companion object {
         const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
