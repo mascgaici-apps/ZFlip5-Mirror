@@ -124,6 +124,11 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         textureView = TextureView(this).apply {
             isOpaque = true
+            // View dispatches OnTouchListener only for clickable/long-clickable views.
+            // TextureView defaults to neither, which silently drops every cover touch.
+            isClickable = true
+            isLongClickable = true
+            isFocusable = true
             surfaceTextureListener = this@CoverMirrorActivity
             setOnTouchListener { _, event ->
                 forwardCoverTouch(event)
@@ -172,6 +177,9 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
                 .getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
         }
         if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+            // TextureView resets its producer buffer when its bounds change. Restore the
+            // source-display buffer size or the mirrored frame and touch map diverge.
+            surface.setDefaultBufferSize(metrics.widthPixels, metrics.heightPixels)
             applyAspectFitTransform(metrics.widthPixels, metrics.heightPixels)
         }
         attached = false
