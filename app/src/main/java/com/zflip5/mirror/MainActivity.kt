@@ -239,9 +239,16 @@ class MainActivity : Activity() {
             Thread.sleep(1200)
             val after = shell.execute("cmd device_state state")
             runOnUiThread {
-                if (result.startsWith("exit=0\n")) DeviceStateSnapshot.clear(this)
+                val restoredOverride = DeviceStateSnapshot.parse(after, snapshot.requestedStateId).previousOverrideStateId
+                val stateRestored = if (snapshot.previousOverrideStateId != null) {
+                    restoredOverride == snapshot.previousOverrideStateId
+                } else {
+                    !after.contains("Override state:")
+                }
+                val success = result.startsWith("exit=0\n") && stateRestored
+                if (success) DeviceStateSnapshot.clear(this)
                 report.text = "恢复命令：$command\n执行结果：\n$result\n恢复后状态：\n$after\n" +
-                    if (result.startsWith("exit=0\n")) "恢复命令已执行。" else "恢复未确认成功；快照保留，可重试。"
+                    if (success) "原始设备状态已核验恢复。" else "恢复未确认成功；快照保留，可重试。"
             }
         }.start()
     }
