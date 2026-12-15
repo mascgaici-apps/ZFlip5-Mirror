@@ -3,11 +3,10 @@ package com.zflip5.mirror
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Process
-import android.view.InputDevice
-import android.view.MotionEvent
 import android.view.SurfaceControl
+import java.io.BufferedWriter
+import java.io.OutputStreamWriter
 import java.util.concurrent.TimeUnit
-import kotlin.math.roundToInt
 
 /**
  * Shizuku UserService. Mirrors logical display 0 into the cover SurfaceView
@@ -19,11 +18,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
     private val touchLock = Any()
     private var coverPointerActive = false
-    private var gestureStartX = 0f
-    private var gestureStartY = 0f
-    private var gestureLastX = 0f
-    private var gestureLastY = 0f
-    private var gestureDownTime = 0L
+    private var touchProcess: Process? = null
+    private var touchWriter: BufferedWriter? = null
     @Volatile private var lastTouchResult = "尚未转发触摸"
     @Volatile private var deviceStateOverridden = false
 
@@ -33,18 +29,20 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun getUid(): Int = Process.myUid()
 
     override fun startInnerMirror(): String {
-        // Match the proven Z Flip cover-mirroring route: keep the inner logical display active
-        // while folded so accessibility gestures can be dispatched to Display 0.
+        // Keep the inner logical display active while folded; input is injected by a
+        // dedicated Shizuku-shell app_process into Display 0.
         val state = runCommand("/system/bin/cmd", "device_state", "state", "4")
         deviceStateOverridden = state.startsWith("exit=0")
         val enable = runCommand("/system/bin/cmd", "display", "enable-display", COVER_DISPLAY_ID)
         try { Thread.sleep(650L) } catch (_: InterruptedException) { Thread.currentThread().interrupt() }
+        val touch = startTouchServer()
         val launch = runCommand("/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
             "-a", ACTION_SHOW, "-n", COVER_COMPONENT)
         return buildString {
             appendLine("正在请求内屏画面投射到外屏。")
             appendLine("内屏活动状态：${summarize(state)}")
             appendLine("外屏显示器启用：${summarize(enable)}")
+            appendLine("实时触摸通道：${summarize(touch)}")
             append("外屏镜像窗口：${summarize(launch)}")
         }
     }
@@ -129,70 +127,96 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val offsetY = (hostHeight - sourceHeight * scale) / 2f
         val rawX = (x - offsetX) / scale
         val rawY = (y - offsetY) / scale
+        val px = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
+        val py = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
 
         when (action) {
-            MotionEvent.ACTION_DOWN -> {
+            android.view.MotionEvent.ACTION_DOWN -> {
                 if (rawX < 0f || rawY < 0f || rawX >= sourceWidth || rawY >= sourceHeight) {
                     coverPointerActive = false
                     return@synchronized false
                 }
-                coverPointerActive = true
-                gestureStartX = rawX
-                gestureStartY = rawY
-                gestureLastX = rawX
-                gestureLastY = rawY
-                gestureDownTime = downTime
-                true
+                if (!ensureTouchServerLocked()) return@synchronized false
+                coverPointerActive = writeTouchLocked('D', px, py)
             }
-            MotionEvent.ACTION_MOVE -> {
+            android.view.MotionEvent.ACTION_MOVE -> {
                 if (!coverPointerActive) return@synchronized false
-                gestureLastX = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
-                gestureLastY = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
-                true
+                if (!ensureTouchServerLocked()) return@synchronized false
+                if (!writeTouchLocked('M', px, py)) coverPointerActive = false
             }
-            MotionEvent.ACTION_UP -> {
+            android.view.MotionEvent.ACTION_UP -> {
                 if (!coverPointerActive) return@synchronized false
-                gestureLastX = rawX.coerceIn(0f, (sourceWidth - 1).toFloat())
-                gestureLastY = rawY.coerceIn(0f, (sourceHeight - 1).toFloat())
+                writeTouchLocked('U', px, py)
                 coverPointerActive = false
-
-                val sx = gestureStartX.roundToInt().coerceIn(0, sourceWidth - 1)
-                val sy = gestureStartY.roundToInt().coerceIn(0, sourceHeight - 1)
-                val ex = gestureLastX.roundToInt().coerceIn(0, sourceWidth - 1)
-                val ey = gestureLastY.roundToInt().coerceIn(0, sourceHeight - 1)
-                val duration = (eventTime - gestureDownTime).coerceIn(1L, 10_000L)
-                val distance = kotlin.math.hypot((ex - sx).toDouble(), (ey - sy).toDouble())
-                val isTap = distance < 12.0 && duration < 450L
-
-                Thread({
-                    val args = if (isTap) {
-                        arrayOf("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID.toString(), "tap", sx.toString(), sy.toString())
-                    } else {
-                        arrayOf("/system/bin/input", "touchscreen", "-d", SOURCE_DISPLAY_ID.toString(), "swipe",
-                            sx.toString(), sy.toString(), ex.toString(), ey.toString(), duration.toString())
-                    }
-                    runCatching {
-                        val process = ProcessBuilder(*args).redirectErrorStream(true).start()
-                        if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                            process.destroyForcibly()
-                            lastTouchResult = "触摸转发超时：input 命令未退出"
-                        } else {
-                            val output = process.inputStream.bufferedReader().use { it.readText() }
-                            lastTouchResult = if (process.exitValue() == 0) "触摸命令已执行：Display $SOURCE_DISPLAY_ID" else
-                                "触摸转发失败(exit=${process.exitValue()}): ${output.take(180)}"
-                        }
-                    }.onFailure {
-                        lastTouchResult = "触摸转发异常：${it.javaClass.simpleName}: ${it.message}"
-                    }
-                }, "cover-touch-forward").apply { isDaemon = true; start() }
-                true
             }
-            MotionEvent.ACTION_CANCEL -> {
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                if (coverPointerActive) writeTouchLocked('C', px, py)
                 coverPointerActive = false
-                true
             }
-            else -> false
+            else -> return@synchronized false
         }
+        true
+    }
+
+    /**
+     * Start a persistent app_process running as Shizuku's shell identity.
+     * This mirrors OpenCover's proven path: construct real MotionEvents and inject
+     * them through InputManagerGlobal with an explicit target display ID.
+     */
+    private fun startTouchServer(): String = synchronized(touchLock) {
+        if (ensureTouchServerLocked()) "实时输入进程已就绪（Display 0）" else lastTouchResult
+    }
+
+    private fun ensureTouchServerLocked(): Boolean {
+        if (touchWriter != null && touchProcess?.isAlive == true) return true
+        stopTouchServerLocked()
+        val apk = appContext?.applicationInfo?.sourceDir ?: run {
+            lastTouchResult = "无法取得 APK 路径"
+            return false
+        }
+        return try {
+            val quotedApk = "'" + apk.replace("'", "'\\''") + "'"
+            val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0"
+            val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(true).start()
+            val reader = process.inputStream.bufferedReader()
+            val ready = reader.readLine()
+            if (ready != "ready") {
+                val detail = ready ?: "进程提前退出"
+                process.destroy()
+                lastTouchResult = "实时输入进程启动失败：${detail.take(180)}"
+                return false
+            }
+            touchProcess = process
+            touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
+            lastTouchResult = "实时 MotionEvent 注入进程已就绪"
+            true
+        } catch (t: Throwable) {
+            lastTouchResult = "实时输入进程异常：${t.javaClass.simpleName}: ${t.message}"
+            false
+        }
+    }
+
+    private fun writeTouchLocked(kind: Char, x: Float, y: Float): Boolean {
+        return try {
+            val writer = touchWriter ?: return false
+            writer.write("$kind 0 0:$x:$y")
+            writer.newLine()
+            writer.flush()
+            lastTouchResult = "已发送实时触摸事件：$kind"
+            true
+        } catch (t: Throwable) {
+            lastTouchResult = "发送触摸事件失败：${t.javaClass.simpleName}: ${t.message}"
+            stopTouchServerLocked()
+            false
+        }
+    }
+
+    private fun stopTouchServerLocked() {
+        runCatching { touchWriter?.close() }
+        touchWriter = null
+        runCatching { touchProcess?.destroy() }
+        touchProcess = null
+        coverPointerActive = false
     }
 
     override fun detachCoverSurface(): String = synchronized(mirrorLock) {
@@ -201,6 +225,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     }
 
     private fun stopSurfaceMirrorLocked() {
+        synchronized(touchLock) { stopTouchServerLocked() }
         val mirror = activeMirrorSurface ?: return
         activeMirrorSurface = null
         runCatching {
