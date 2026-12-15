@@ -22,7 +22,7 @@ class MainActivity : Activity() {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
             .daemon(false)
             .tag("zflip5-mirror-shell-v1")
-            .version(1)
+            .version(2)
     }
 
     private val userServiceConnection = object : ServiceConnection {
@@ -42,11 +42,8 @@ class MainActivity : Activity() {
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == REQUEST_CODE) {
-            if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                bindPrivilegedService()
-            } else {
-                report.append("\n\nShizuku 权限未授予。")
-            }
+            if (grantResult == PackageManager.PERMISSION_GRANTED) bindPrivilegedService()
+            else report.append("\n\nShizuku 权限未授予。")
         }
     }
 
@@ -54,17 +51,25 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
 
+        val refresh = Button(this).apply {
+            text = "刷新设备与显示器信息"
+            setOnClickListener { refreshReport() }
+        }
         val connect = Button(this).apply {
             text = "连接 Shizuku / 请求授权"
             setOnClickListener { connectShizuku() }
         }
         val capture = Button(this).apply {
-            text = "读取 Shell 显示参数并保存快照"
+            text = "读取显示参数并保存快照"
             setOnClickListener { captureShellSnapshot() }
         }
-        val refresh = Button(this).apply {
-            text = "刷新设备与显示器信息"
-            setOnClickListener { refreshReport() }
+        val unfold = Button(this).apply {
+            text = "切换为系统展开状态（双屏点亮）"
+            setOnClickListener { requestUnfoldedState() }
+        }
+        val restore = Button(this).apply {
+            text = "恢复进入前的设备状态"
+            setOnClickListener { restorePreviousDeviceState() }
         }
         report = TextView(this).apply {
             textSize = 13f
@@ -78,6 +83,8 @@ class MainActivity : Activity() {
             addView(refresh, LinearLayout.LayoutParams(-1, -2))
             addView(connect, LinearLayout.LayoutParams(-1, -2))
             addView(capture, LinearLayout.LayoutParams(-1, -2))
+            addView(unfold, LinearLayout.LayoutParams(-1, -2))
+            addView(restore, LinearLayout.LayoutParams(-1, -2))
             addView(report, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(ScrollView(this).apply { addView(content) })
@@ -104,7 +111,8 @@ class MainActivity : Activity() {
         } else {
             appendLine("请先启动 Shizuku；非 Root 设备可通过 Android 无线调试启动。")
         }
-        appendLine("已保存快照：${DisplayOverrideSnapshot.load(this@MainActivity).size} 个显示器")
+        appendLine("已保存显示快照：${DisplayOverrideSnapshot.load(this@MainActivity).size} 个显示器")
+        appendLine("设备状态快照：${if (DeviceStateSnapshot.load(this@MainActivity) == null) "无待恢复状态" else "存在待恢复状态"}")
     }
 
     private fun connectShizuku() {
@@ -115,9 +123,7 @@ class MainActivity : Activity() {
         }
         if (Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
             Shizuku.requestPermission(REQUEST_CODE)
-        } else {
-            bindPrivilegedService()
-        }
+        } else bindPrivilegedService()
     }
 
     private fun bindPrivilegedService() {
@@ -129,23 +135,17 @@ class MainActivity : Activity() {
     }
 
     private fun captureShellSnapshot() {
-        val shell = privilegedShell
-        if (shell == null) {
-            report.append("\n\n尚未连接特权 Shell。请先连接 Shizuku。")
-            return
-        }
-        report.append("\n\n正在读取 Shell 显示参数……")
+        val shell = privilegedShell ?: return appendMessage("尚未连接特权 Shell。请先连接 Shizuku。")
+        report.text = "正在读取 Shell 显示参数……"
         Thread {
             val displays = getSystemService(DisplayManager::class.java).displays
             val snapshots = displays.map { display ->
                 val id = display.displayId
-                val size = shell.execute("wm size -d $id")
-                val density = shell.execute("wm density -d $id")
-                DisplayOverrideSnapshot(id, size, density)
+                DisplayOverrideSnapshot(id, shell.execute("wm size -d $id"), shell.execute("wm density -d $id"))
             }
             DisplayOverrideSnapshot.save(this, snapshots)
             val deviceStates = shell.execute("cmd device_state print-states")
-            val currentState = shell.execute("cmd device_state print-state")
+            val currentState = shell.execute("cmd device_state state")
             runOnUiThread {
                 report.text = buildString {
                     append(DisplayInventory(this@MainActivity).buildReport())
@@ -157,19 +157,90 @@ class MainActivity : Activity() {
                         appendLine("Display ${snapshot.displayId}")
                         appendLine("wm size：${snapshot.sizeOutput}")
                         appendLine("wm density：${snapshot.densityOutput}")
-                        appendLine("预生成恢复命令（当前尚未执行任何修改）：")
+                        appendLine("恢复命令预览：")
                         snapshot.restoreCommands().forEach { appendLine("  $it") }
                     }
                     appendLine()
-                    appendLine("设备状态列表：")
+                    appendLine("支持的设备状态：")
                     appendLine(deviceStates)
                     appendLine("当前设备状态：")
                     appendLine(currentState)
                     appendLine()
-                    appendLine("快照已保存到本机。当前版本只读取，不修改分辨率、密度或折叠状态。")
+                    appendLine("本次只读取并保存参数，没有修改显示设置。")
                 }
             }
         }.start()
+    }
+
+    private fun requestUnfoldedState() {
+        val shell = privilegedShell ?: return appendMessage("尚未连接特权 Shell。请先连接 Shizuku。")
+        report.text = "正在读取设备支持状态并识别展开状态……"
+        Thread {
+            val statesOutput = shell.execute("cmd device_state print-states")
+            val currentOutput = shell.execute("cmd device_state state")
+            val supported = SupportedDeviceState.parse(statesOutput)
+            val candidates = supported.filter { it.isUnfoldedCandidate }
+            runOnUiThread {
+                if (!statesOutput.startsWith("exit=0\n")) {
+                    report.text = "读取设备状态失败，未执行切换。\n$statesOutput"
+                    return@runOnUiThread
+                }
+                if (candidates.size != 1) {
+                    report.text = buildString {
+                        appendLine("没有找到唯一、可安全识别的展开状态，因此未执行切换。")
+                        appendLine("检测到的状态列表：")
+                        supported.forEach { appendLine("ID ${it.id}: ${it.name}") }
+                        appendLine("请不要猜测状态编号；后续将补充三星状态名映射。")
+                    }
+                    return@runOnUiThread
+                }
+                val target = candidates.single()
+                val snapshot = DeviceStateSnapshot.parse(currentOutput, target.id)
+                if (!currentOutput.startsWith("exit=0\n") || snapshot.committedStateId == null) {
+                    report.text = "无法可靠读取当前设备状态，未执行切换。\n$currentOutput"
+                    return@runOnUiThread
+                }
+                DeviceStateSnapshot.save(this, snapshot)
+                val result = shell.execute("cmd device_state state ${target.id}")
+                Thread.sleep(1800)
+                val after = shell.execute("cmd device_state state")
+                runOnUiThread {
+                    report.text = buildString {
+                        appendLine("展开状态切换结果")
+                        appendLine("目标状态：${target.name} (ID ${target.id})")
+                        appendLine("执行命令结果：")
+                        appendLine(result)
+                        appendLine("切换后系统状态：")
+                        appendLine(after)
+                        appendLine("原始状态快照已保存。")
+                        appendLine("请观察折叠机身是否仍保持折叠，以及内屏、外屏是否同时点亮。")
+                        appendLine("若显示异常，点击“恢复进入前的设备状态”。")
+                    }
+                }
+            }
+        }.start()
+    }
+
+    private fun restorePreviousDeviceState() {
+        val shell = privilegedShell ?: return appendMessage("尚未连接特权 Shell。请先连接 Shizuku。")
+        val snapshot = DeviceStateSnapshot.load(this)
+            ?: return appendMessage("没有待恢复的设备状态快照。")
+        val command = snapshot.restoreCommand()
+        report.text = "正在恢复原设备状态：$command"
+        Thread {
+            val result = shell.execute(command)
+            Thread.sleep(1200)
+            val after = shell.execute("cmd device_state state")
+            runOnUiThread {
+                if (result.startsWith("exit=0\n")) DeviceStateSnapshot.clear(this)
+                report.text = "恢复命令：$command\n执行结果：\n$result\n恢复后状态：\n$after\n" +
+                    if (result.startsWith("exit=0\n")) "恢复命令已执行。" else "恢复未确认成功；快照保留，可重试。"
+            }
+        }.start()
+    }
+
+    private fun appendMessage(message: String) {
+        report.append("\n\n$message")
     }
 
     companion object {
