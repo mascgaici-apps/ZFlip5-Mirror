@@ -16,10 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
-        // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 47
-        versionName = "1.5.7-inner-display-routing"
+        versionCode = 48
+        versionName = "1.5.8-accessibility-registration"
     }
 
     buildFeatures {
