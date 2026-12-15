@@ -13,7 +13,6 @@ import android.view.Display
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.accessibility.AccessibilityEvent
-import kotlin.math.min
 
 /**
  * Cover-display touch forwarding using a per-logical-display controller.
@@ -38,9 +37,7 @@ class CoverTouchForwarderService : AccessibilityService() {
     private var sourceHeight = 0
     private var coverRotation = Surface.ROTATION_0
     private var innerRotation = Surface.ROTATION_0
-    private var scale = 1f
-    private var offsetX = 0f
-    private var offsetY = 0f
+    private var coordinateMapper: CoverTouchCoordinateMapper? = null
     private var lastMappedPoint: Pair<Float, Float>? = null
 
     private val displayListener = object : DisplayManager.DisplayListener {
@@ -148,13 +145,13 @@ class CoverTouchForwarderService : AccessibilityService() {
             return
         }
 
-        scale = min(sourceWidth.toFloat() / targetWidth, sourceHeight.toFloat() / targetHeight)
-        if (scale <= 0f) {
-            unregisterController()
+        coordinateMapper = CoverTouchCoordinateMapper.create(
+            sourceWidth, sourceHeight, targetWidth, targetHeight
+        )
+        if (coordinateMapper == null) {
+            disableForwardingAndUnregister()
             return
         }
-        offsetX = (sourceWidth - targetWidth * scale) / 2f
-        offsetY = (sourceHeight - targetHeight * scale) / 2f
 
         runCatching {
             val selected = getTouchInteractionController(coverDisplayId)
@@ -173,7 +170,7 @@ class CoverTouchForwarderService : AccessibilityService() {
             controller = selected
             controllerCallback = callback
         }.onFailure {
-            unregisterController()
+            disableForwardingAndUnregister()
         }
     }
 
@@ -199,11 +196,10 @@ class CoverTouchForwarderService : AccessibilityService() {
             MotionEvent.ACTION_UP -> finishGesture(event)
             MotionEvent.ACTION_POINTER_DOWN,
             MotionEvent.ACTION_POINTER_UP -> {
-                // Multi-touch forwarding is not implemented yet. Complete the already
-                // captured single-finger segment, then delegate the remaining interaction.
-                finishGesture(event, allowPointerEvent = true)
-                runCatching { sourceController.requestDelegating() }
+                // Do not inject a partial single-finger gesture when a multi-touch
+                // interaction begins. Multi-touch forwarding is unsupported; delegate.
                 resetGesture()
+                runCatching { sourceController.requestDelegating() }
             }
             MotionEvent.ACTION_CANCEL -> {
                 resetGesture()
@@ -236,9 +232,9 @@ class CoverTouchForwarderService : AccessibilityService() {
         lastMappedPoint = point
     }
 
-    private fun finishGesture(event: MotionEvent, allowPointerEvent: Boolean = false) {
+    private fun finishGesture(event: MotionEvent) {
         val path = gesturePath ?: return resetGesture()
-        if (!allowPointerEvent && event.pointerCount != 1) return resetGesture()
+        if (event.pointerCount != 1) return resetGesture()
 
         val finalPoint = mapPoint(event.rawX, event.rawY) ?: lastMappedPoint
         if (finalPoint != null) path.lineTo(finalPoint.first, finalPoint.second)
@@ -262,14 +258,8 @@ class CoverTouchForwarderService : AccessibilityService() {
     }
 
     private fun mapPoint(x: Float, y: Float): Pair<Float, Float>? {
-        if (innerDisplayId == Display.INVALID_DISPLAY || coverDisplayId == Display.INVALID_DISPLAY || scale <= 0f) return null
-        val localX = x - offsetX
-        val localY = y - offsetY
-        val renderedWidth = targetWidth * scale
-        val renderedHeight = targetHeight * scale
-        if (localX < 0f || localY < 0f || localX > renderedWidth || localY > renderedHeight) return null
-        return (localX / scale).coerceIn(0f, targetWidth.toFloat()) to
-            (localY / scale).coerceIn(0f, targetHeight.toFloat())
+        if (innerDisplayId == Display.INVALID_DISPLAY || coverDisplayId == Display.INVALID_DISPLAY) return null
+        return coordinateMapper?.map(x, y)
     }
 
     private fun resetGesture() {
