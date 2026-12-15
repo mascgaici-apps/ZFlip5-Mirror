@@ -26,7 +26,7 @@
 6. 自动化生命周期：进入/退出、崩溃恢复、重启后的恢复提示、权限状态和日志。
 7. 设备兼容与签名发布：先在 F731N 实机验证，再适配 F7310；正式 APK 必须沿用用户提供的既有签名材料，材料不可访问时先说明，不擅自换签。
 
-## 当前实现状态（1.4.1 / versionCode 31）
+## 当前实现状态（1.4.2 / versionCode 32）
 
 - 已接入 Shizuku API 13.1.5 和 Provider。
 - 已建立 AIDL + Shizuku UserService 特权执行通道。
@@ -37,6 +37,7 @@
 - 新增 SurfaceFlinger 物理显示器镜像实验：运行时读取物理显示器 ID，用户确认枚举顺序后调用 Android 16 SurfaceFlinger transaction 1044 尝试将第一物理显示器镜像到第二物理显示器；提供显式停止镜像操作，并持久化目标物理显示器 ID；停止时向 SurfaceFlinger 1044 号事务传入该目标物理显示器 ID，以关闭对应镜像，避免无目标 ID 时误关闭其他镜像。命令送达不代表画面成功，必须由真机观察确认。Android 15 / 三星定制系统可能不支持该事务。
 - 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID / 合成层、InputManager viewport、DeviceStateManager 内部状态、USB/Type-C 连接状态、cmd display 帮助、screenrecord 与 screencap 的显示选择参数，用于分析逻辑显示器到物理屏幕的映射、触控路由与有线视频能力。
 - 本版本修复了 DeviceStateManager 与 Display.uniqueId 对非公开 SDK API 的直接编译引用，改为反射探测并允许缺失。
+- 外屏触控事件的显示器 ID 在 Android SDK 中属于隐藏接口；当前通过反射读取，并在系统阻止访问时安全停止转发，不会猜测来源显示器。该反射路径仍需三星真机验证。
 - 尚未完成本版本 Android 构建与真机验证；SurfaceFlinger 镜像事务是否被三星固件接受、是否实际把内屏画面送到外屏，仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
