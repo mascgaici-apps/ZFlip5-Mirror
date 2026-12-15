@@ -53,6 +53,21 @@ class DisplayContentTransformTest {
         assertEquals(207f, t.positionY, 0.01f)
     }
 
+    @Test fun foldedLogicalLayerIsFittedWithoutApplyingPanelRotationAgain() {
+        // Folded diagnostics show a 2640x1080 logical layer stack even though
+        // Display.mode.physicalWidth/Height remain 1080x2640.
+        val t = SurfaceMirrorTransform.create(2640, 1080, 2640, 1080, 0, 720, 748)
+        assertEquals(0, t.rotation)
+        assertEquals(720f, t.displayedWidth, 0.01f)
+        assertEquals(294.5454f, t.displayedHeight, 0.02f)
+        assertEquals(0f, t.left, 0.01f)
+        assertEquals((748f - t.displayedHeight) / 2f, t.top, 0.02f)
+        assertEquals(t.scale, t.dsdx, 0.0001f)
+        assertEquals(t.scale, t.dtdy, 0.0001f)
+        assertEquals(0f, t.dtdx, 0.0001f)
+        assertEquals(0f, t.dsdy, 0.0001f)
+    }
+
     @Test fun surfaceMirrorKeepsPortraitBufferUnrotated() {
         val t = SurfaceMirrorTransform.create(1080, 2640, 1080, 2640, 0, 748, 720)
         assertEquals(0, t.rotation)
