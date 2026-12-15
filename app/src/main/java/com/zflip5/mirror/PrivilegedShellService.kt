@@ -211,8 +211,22 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             touchProcess = process
             touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
             Thread {
-                try { reader.useLines { lines -> lines.forEach { Log.d("ZFlip5MirrorInput", it) } } }
-                catch (_: Throwable) { }
+                try {
+                    reader.useLines { lines ->
+                        lines.forEach { line ->
+                            val fields = line.split('|', limit = 3)
+                            if (fields.size == 3 && fields[0] == "ACK") {
+                                lastTouchResult = if (fields[1] == "1") {
+                                    "输入分发器已接受事件（${fields[2]}）；目标应用执行结果未确认"
+                                } else {
+                                    "输入分发器拒绝事件（${fields[2]}）"
+                                }
+                            } else {
+                                Log.d("ZFlip5MirrorInput", line)
+                            }
+                        }
+                    }
+                } catch (_: Throwable) { }
             }.apply { isDaemon = true; name = "mirror-touch-output"; start() }
             lastTouchResult = "实时 MotionEvent 注入进程已就绪；事件将异步送入 Display 0"
             true
