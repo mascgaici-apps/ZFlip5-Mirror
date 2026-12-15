@@ -17,7 +17,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 53
-        versionName = "1.5.13-shell-input-replay"
+        versionName = "1.5.13-shell-input-replay-r1"
     }
 
     buildFeatures {
