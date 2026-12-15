@@ -131,7 +131,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.22-native-buffer-rotation-signed-update-v62
+          name: ZFlip5-Mirror-1.5.23-cover-landscape-host-signed-update-v63
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
