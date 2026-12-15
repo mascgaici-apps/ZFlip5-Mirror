@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 59
-        versionName = "1.5.19-touch-rotation-fix"
+        versionCode = 60
+        versionName = "1.5.20-input-viewport-rotation"
     }
 
     buildFeatures {
