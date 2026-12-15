@@ -151,6 +151,7 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
         }
         if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
             surface.setDefaultBufferSize(metrics.widthPixels, metrics.heightPixels)
+            applyAspectFitTransform(metrics.widthPixels, metrics.heightPixels)
         }
         projectionSurface = Surface(surface)
         attached = false
@@ -160,8 +161,28 @@ class CoverMirrorActivity : Activity(), TextureView.SurfaceTextureListener {
     override fun onSurfaceTextureSizeChanged(surface: SurfaceTexture, width: Int, height: Int) {
         surfaceWidth = width
         surfaceHeight = height
+        val metrics = android.util.DisplayMetrics()
+        runCatching {
+            getSystemService(android.hardware.display.DisplayManager::class.java)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY)?.getRealMetrics(metrics)
+        }
+        if (metrics.widthPixels > 0 && metrics.heightPixels > 0) {
+            applyAspectFitTransform(metrics.widthPixels, metrics.heightPixels)
+        }
         attached = false
         scheduleAttach()
+    }
+
+    private fun applyAspectFitTransform(sourceWidth: Int, sourceHeight: Int) {
+        if (surfaceWidth <= 0 || surfaceHeight <= 0 || sourceWidth <= 0 || sourceHeight <= 0) return
+        val scale = minOf(surfaceWidth.toFloat() / sourceWidth, surfaceHeight.toFloat() / sourceHeight)
+        val left = (surfaceWidth - sourceWidth * scale) / 2f
+        val top = (surfaceHeight - sourceHeight * scale) / 2f
+        val imageRect = RectF(left, top, left + sourceWidth * scale, top + sourceHeight * scale)
+        val sourceRect = RectF(0f, 0f, sourceWidth.toFloat(), sourceHeight.toFloat())
+        textureView.setTransform(Matrix().apply {
+            setRectToRect(sourceRect, imageRect, Matrix.ScaleToFit.FILL)
+        })
     }
 
     override fun onSurfaceTextureDestroyed(surface: SurfaceTexture): Boolean {
