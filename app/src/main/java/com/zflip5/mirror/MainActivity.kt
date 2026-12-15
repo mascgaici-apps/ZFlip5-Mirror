@@ -321,8 +321,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 20
-        private const val APP_VERSION = "1.5.20-input-viewport-rotation"
+        private const val USER_SERVICE_VERSION = 21
+        private const val APP_VERSION = "1.5.21-logical-viewport-transform"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
