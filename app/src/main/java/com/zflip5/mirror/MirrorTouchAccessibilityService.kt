@@ -1,6 +1,7 @@
 package com.zflip5.mirror
 
 import android.accessibilityservice.AccessibilityService
+import android.view.accessibility.AccessibilityEvent
 import android.accessibilityservice.GestureDescription
 import android.graphics.Path
 import android.os.Build
@@ -16,6 +17,10 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        // No window content is requested or inspected; the service exists only for gesture injection.
     }
 
     override fun onInterrupt() {
@@ -118,7 +123,7 @@ private object LiveTouch {
         busy = true
         val builder = GestureDescription.Builder().addStroke(nextStroke)
         if (Build.VERSION.SDK_INT >= 30) builder.setDisplayId(Display.DEFAULT_DISPLAY)
-        val accepted = service.dispatchGesture(builder.build(), object : GestureResultCallback() {
+        val accepted = service.dispatchGesture(builder.build(), object : AccessibilityService.GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription) {
                 busy = false
                 if (willContinue) next(service) else stroke = null
