@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 54
-        versionName = "1.5.14-live-accessibility"
+        versionCode = 55
+        versionName = "1.5.15-mediaprojection"
     }
 
     buildFeatures {
