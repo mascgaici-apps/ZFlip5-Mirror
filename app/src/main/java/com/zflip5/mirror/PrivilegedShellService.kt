@@ -195,11 +195,19 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     stopSurfaceMirrorLocked()
                     return@synchronized "错误：无法读取 Display 0 的有效缓冲区/逻辑视口尺寸，已停止猜测画面变换。"
                 }
+                // mirrorDisplay() exposes the source display's logical layer-stack space,
+                // not the panel's native mode buffer. On the folded Z Flip 5 these differ:
+                // panel mode can remain 1080x2640 while the active layer-stack rect is 2640x1080.
+                // Applying the panel rotation to this already-rotated logical layer rotates it
+                // a second time and places the image in the wrong corner. Fit the mirror root
+                // directly from the authoritative InputDispatcher logical viewport.
+                val layerWidth = logicalWidth
+                val layerHeight = logicalHeight
                 val transform = SurfaceMirrorTransform.create(
-                    bufferWidth, bufferHeight, logicalWidth, logicalHeight,
-                    viewportOrientation, hostWidth, hostHeight
+                    layerWidth, layerHeight, logicalWidth, logicalHeight,
+                    0, hostWidth, hostHeight
                 )
-                mirrorTransformInfo = "buffer=${bufferWidth}x${bufferHeight} viewport=${logicalWidth}x${logicalHeight} orientation=${viewportOrientation} rotation=${transform.rotation * 90} host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}x${"%.1f".format(java.util.Locale.US, transform.displayedHeight)} matrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] pos=(${transform.positionX},${transform.positionY})"
+                mirrorTransformInfo = "panelMode=${bufferWidth}x${bufferHeight} layerSpace=${layerWidth}x${layerHeight} viewport=${logicalWidth}x${logicalHeight} inputOrientation=${viewportOrientation} appliedRotation=0 host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}x${"%.1f".format(java.util.Locale.US, transform.displayedHeight)} matrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] pos=(${transform.positionX},${transform.positionY})"
                 val setMatrix = transactionClass.getMethod(
                     "setMatrix", surfaceClass,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
@@ -215,7 +223,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 ).invoke(transaction, mirrorSurface, transform.positionX, transform.positionY)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
-                "内屏画面镜像已附加。\\n原生缓冲区：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight} 方向=${viewportOrientation} 实际旋转=${transform.rotation * 90}°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
+                "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n镜像图层坐标：${layerWidth}×${layerHeight} 输入方向=${viewportOrientation} 图层额外旋转=0°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
