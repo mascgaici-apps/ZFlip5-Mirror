@@ -48,7 +48,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(11)
+            .version(12)
     }
 
     private val connection = object : ServiceConnection {
@@ -162,8 +162,9 @@ class CoverMirrorActivity : Activity() {
     }
 
     /**
-     * Prefer Shizuku's shell input path. If the dispatcher rejects it, fall back to
-     * AccessibilityService.dispatchGesture explicitly targeted at inner Display 0.
+     * Primary route: Shizuku shell MotionEvent injection into inner Display 0.
+     * Accessibility dispatchGesture is fallback only; a successful submit is not
+     * treated as proof that the target app handled the gesture.
      */
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
@@ -183,30 +184,37 @@ class CoverMirrorActivity : Activity() {
                 touchRouteAccessibility = false
                 accessibilityTouchActive = false
 
-                // OpenCover's proven single-finger route is a live accessibility gesture
-                // explicitly assigned to Display 0. Prefer it for tap/drag continuity.
-                touchActive = forwardAccessibilityTouch(event)
-                if (touchActive) {
-                    touchRouteAccessibility = true
-                    showAccessibilityDelivered()
+                // Do not let AccessibilityService.dispatchGesture's "accepted" result
+                // short-circuit the direct input route. Try shell injection first.
+                touchActive = send(MotionEvent.ACTION_DOWN)
+                if (touchActive && bridge != null) {
+                    showTouchDelivered(bridge)
                 } else {
-                    touchActive = send(MotionEvent.ACTION_DOWN)
+                    touchActive = forwardAccessibilityTouch(event)
                     if (touchActive) {
-                        showTouchDelivered(bridge!!)
+                        touchRouteAccessibility = true
+                        showAccessibilitySubmitted()
                     } else if (bridge != null) {
                         showTouchFailure(bridge)
                     } else {
-                        updateStatus("触摸失败：辅助功能与 Shizuku 通道均不可用。")
+                        updateStatus("触摸失败：Shizuku 与辅助功能通道均不可用。")
                     }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 if (!touchActive) return
-                val ok = if (touchRouteAccessibility) forwardAccessibilityTouch(event) else send(MotionEvent.ACTION_MOVE)
+                val ok = if (touchRouteAccessibility) {
+                    forwardAccessibilityTouch(event)
+                } else {
+                    send(MotionEvent.ACTION_MOVE)
+                }
                 if (!ok) {
                     touchActive = false
-                    if (touchRouteAccessibility) updateStatus("辅助功能手势已中断，请重新触摸。")
-                    else if (bridge != null) showTouchFailure(bridge)
+                    if (touchRouteAccessibility) {
+                        updateStatus("辅助功能手势已中断，目标应用执行结果未确认。")
+                    } else if (bridge != null) {
+                        showTouchFailure(bridge)
+                    }
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -221,7 +229,11 @@ class CoverMirrorActivity : Activity() {
             }
             MotionEvent.ACTION_CANCEL -> {
                 if (touchActive) {
-                    if (touchRouteAccessibility) forwardAccessibilityTouch(event) else send(MotionEvent.ACTION_CANCEL)
+                    if (touchRouteAccessibility) {
+                        forwardAccessibilityTouch(event)
+                    } else {
+                        send(MotionEvent.ACTION_CANCEL)
+                    }
                 }
                 touchActive = false
                 touchRouteAccessibility = false
@@ -277,9 +289,9 @@ class CoverMirrorActivity : Activity() {
         }
     }
 
-    private fun showAccessibilityDelivered() {
+    private fun showAccessibilitySubmitted() {
         handler.removeCallbacks(hideTouchStatus)
-        updateStatus("辅助功能手势已提交到系统，目标应用执行结果尚未确认")
+        updateStatus("Shizuku 注入未通过，辅助功能手势已提交；目标应用执行结果尚未确认")
         handler.postDelayed(hideTouchStatus, 1_300L)
     }
 
