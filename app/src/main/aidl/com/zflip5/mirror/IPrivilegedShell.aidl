@@ -6,10 +6,11 @@ interface IPrivilegedShell {
     String execute(String command);
     int getUid();
     String getTouchStatus();
+    String getTouchDiagnostics();
     String startInnerMirror();
     String restoreDeviceState();
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight);
     boolean injectCoverTouch(int action, float x, float y, long downTime, long eventTime, int hostWidth, int hostHeight);
-    boolean sendTouchEvent(int action, float x, float y);
+    boolean sendTouchEvent(int action, float x, float y, float coverX, float coverY, int coverWidth, int coverHeight);
     String detachCoverSurface();
 }
