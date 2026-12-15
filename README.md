@@ -26,7 +26,7 @@
 6. 自动化生命周期：进入/退出、崩溃恢复、重启后的恢复提示、权限状态和日志。
 7. 设备兼容与签名发布：先在 F731N 实机验证，再适配 F7310；正式 APK 必须沿用用户提供的既有签名材料，材料不可访问时先说明，不擅自换签。
 
-## 当前实现状态（1.4.3 / versionCode 33）
+## 当前实现状态（1.4.4 / versionCode 34）
 
 - 已接入 Shizuku API 13.1.5 和 Provider。
 - 已建立 AIDL + Shizuku UserService 特权执行通道。
@@ -37,7 +37,7 @@
 - 新增 SurfaceFlinger 物理显示器镜像实验：运行时读取物理显示器 ID，用户确认枚举顺序后调用 Android 16 SurfaceFlinger transaction 1044 尝试将第一物理显示器镜像到第二物理显示器；提供显式停止镜像操作，并持久化目标物理显示器 ID；停止时向 SurfaceFlinger 1044 号事务传入该目标物理显示器 ID，以关闭对应镜像，避免无目标 ID 时误关闭其他镜像。命令送达不代表画面成功，必须由真机观察确认。Android 15 / 三星定制系统可能不支持该事务。
 - 切换前后自动采集 DisplayManager、dumpsys display、WindowManager displays、SurfaceFlinger 物理显示器 ID / 合成层、InputManager viewport、DeviceStateManager 内部状态、USB/Type-C 连接状态、cmd display 帮助、screenrecord 与 screencap 的显示选择参数，用于分析逻辑显示器到物理屏幕的映射、触控路由与有线视频能力。
 - 本版本修复了 DeviceStateManager 与 Display.uniqueId 对非公开 SDK API 的直接编译引用，改为反射探测并允许缺失。
-- 外屏触控转发服务目前保持停用：Android 14+ 无障碍 MotionEvent 订阅会截取所订阅触摸源，不再将事件交给系统输入链路；公开接口不能按显示器筛选。为避免误吞内屏和外屏触摸，本版不订阅触摸事件，待找到可按物理显示器安全区分的路由方式后再启用。
+- 外屏触控转发改用 Android 13+ 的 TouchInteractionController：按逻辑显示器 ID 单独注册面积较小的外屏控制器，普通触摸默认请求系统继续处理；只有用户显式开启映射模式、且本应用记录了镜像目标时，才将单指触摸按等比居中区域映射到较大的内屏。停止镜像会自动关闭映射。该路径基于公开 API，但仍需在三星 One UI 7/8.5 真机验证；多指转发和旋转差异尚未完成。
 - 尚未完成本版本 Android 构建与真机验证；SurfaceFlinger 镜像事务是否被三星固件接受、是否实际把内屏画面送到外屏，仍需设备运行验证。
 
 ## 测试 APK 的签名与覆盖安装约束
