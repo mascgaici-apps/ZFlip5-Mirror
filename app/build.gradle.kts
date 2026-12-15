@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 30
-        versionName = "1.4.0-cover-touch-forwarding"
+        versionCode = 31
+        versionName = "1.4.1-touch-routing-preflight"
     }
 
     buildFeatures {
