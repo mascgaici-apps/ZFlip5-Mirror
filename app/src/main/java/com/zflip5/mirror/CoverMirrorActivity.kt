@@ -43,13 +43,14 @@ class CoverMirrorActivity : Activity() {
     private var touchScale = 1f
     private var touchOffsetX = 0f
     private var touchOffsetY = 0f
+    private var touchTransform: DisplayContentTransform? = null
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(20)
+            .version(21)
     }
 
     private val connection = object : ServiceConnection {
@@ -164,75 +165,55 @@ class CoverMirrorActivity : Activity() {
     }
 
     /**
-     * SurfaceControl mirrors the physical source-display mode. Convert the cover
-     * touch point through that exact image rectangle, then into Display 0 logical
-     * coordinates before streaming a real MotionEvent through the Shizuku process.
+     * Use the same active logical viewport and fit-center transform as the SurfaceControl
+     * mirror layer. No independent rotation or physical-mode guess is applied here.
      */
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
         val bridge = remote ?: return
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val display = getSystemService(android.hardware.display.DisplayManager::class.java)
-                .getDisplay(android.view.Display.DEFAULT_DISPLAY) ?: return
-            val mode = display.mode
-            touchPhysicalWidth = mode.physicalWidth
-            touchPhysicalHeight = mode.physicalHeight
-            touchRotation = display.rotation
-            if (touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0) return
-            // The mirror is laid out in the panel's natural mode dimensions. InputDispatcher,
-            // however, consumes coordinates in the rotated logical viewport. Convert explicitly.
-            val rotated = touchRotation == android.view.Surface.ROTATION_90 ||
-                touchRotation == android.view.Surface.ROTATION_270
-            touchSourceWidth = if (rotated) touchPhysicalHeight else touchPhysicalWidth
-            touchSourceHeight = if (rotated) touchPhysicalWidth else touchPhysicalHeight
-            touchScale = minOf(
-                surfaceWidth.toFloat() / touchPhysicalWidth,
-                surfaceHeight.toFloat() / touchPhysicalHeight
-            )
-            touchOffsetX = (surfaceWidth - touchPhysicalWidth * touchScale) / 2f
-            touchOffsetY = (surfaceHeight - touchPhysicalHeight * touchScale) / 2f
+            val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return
+            touchRotation = viewport.getOrNull(0) ?: -1
+            touchPhysicalWidth = viewport.getOrNull(1) ?: 0
+            touchPhysicalHeight = viewport.getOrNull(2) ?: 0
+            if (touchRotation !in 0..3 || touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0) {
+                touchActive = false
+                touchTransform = null
+                return
+            }
+            touchSourceWidth = touchPhysicalWidth
+            touchSourceHeight = touchPhysicalHeight
+            touchTransform = runCatching {
+                DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, touchSourceWidth, touchSourceHeight)
+            }.getOrNull()
         }
-        if (touchScale <= 0f || touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0 ||
-            touchSourceWidth <= 0 || touchSourceHeight <= 0) return
-
-        val rawX = (event.x - touchOffsetX) / touchScale
-        val rawY = (event.y - touchOffsetY) / touchScale
-        if (event.actionMasked == MotionEvent.ACTION_DOWN &&
-            (rawX < 0f || rawY < 0f || rawX >= touchPhysicalWidth || rawY >= touchPhysicalHeight)
-        ) {
-            touchActive = false
+        val transform = touchTransform ?: return
+        val action = event.actionMasked
+        val mapped = transform.mapCoverPoint(
+            event.x,
+            event.y,
+            clampToContent = action != MotionEvent.ACTION_DOWN
+        )
+        if (mapped == null) {
+            if (action == MotionEvent.ACTION_DOWN) touchActive = false
             return
         }
-        val physicalX = rawX.coerceIn(0f, (touchPhysicalWidth - 1).toFloat())
-        val physicalY = rawY.coerceIn(0f, (touchPhysicalHeight - 1).toFloat())
-        val logicalX: Float
-        val logicalY: Float
-        when (touchRotation) {
-            android.view.Surface.ROTATION_90 -> {
-                logicalX = physicalY
-                logicalY = (touchPhysicalWidth - 1f) - physicalX
-            }
-            android.view.Surface.ROTATION_180 -> {
-                logicalX = (touchPhysicalWidth - 1f) - physicalX
-                logicalY = (touchPhysicalHeight - 1f) - physicalY
-            }
-            android.view.Surface.ROTATION_270 -> {
-                logicalX = (touchPhysicalHeight - 1f) - physicalY
-                logicalY = physicalX
-            }
-            else -> {
-                logicalX = physicalX
-                logicalY = physicalY
-            }
-        }
-        val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) touchActive = true
         if (!touchActive) return
+
         val accepted = runCatching {
-            bridge.sendTouchEvent(action, logicalX, logicalY, event.x, event.y, surfaceWidth, surfaceHeight, touchRotation, touchPhysicalWidth, touchPhysicalHeight, touchSourceWidth, touchSourceHeight)
+            bridge.sendTouchEvent(
+                action, mapped.first, mapped.second,
+                event.x, event.y, surfaceWidth, surfaceHeight,
+                touchRotation, touchPhysicalWidth, touchPhysicalHeight,
+                touchSourceWidth, touchSourceHeight
+            )
         }.getOrDefault(false)
         if (!accepted && action == MotionEvent.ACTION_DOWN) touchActive = false
-        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchActive = false
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            touchActive = false
+            touchTransform = null
+        }
     }
 
     private fun hideSystemBars() {
