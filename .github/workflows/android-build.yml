@@ -125,7 +125,8 @@ jobs:
           "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/manifest.txt"
           grep -q "com.zflip5.mirror.MirrorTouchAccessibilityService" "$RUNNER_TEMP/manifest.txt"
           grep -q "android.accessibilityservice.AccessibilityService" "$RUNNER_TEMP/manifest.txt"
-          grep -q "mirror_accessibility_service_label" "$RUNNER_TEMP/manifest.txt" || grep -q "Z Flip5 Mirror 外屏触控" "$RUNNER_TEMP/manifest.txt"
+          grep -q "label(0x01010001)" "$RUNNER_TEMP/manifest.txt"
+          grep -q "description(0x01010002)" "$RUNNER_TEMP/manifest.txt"
           echo "Verified final APK contains the registered accessibility service declaration."
 
       - name: Upload signed APK
