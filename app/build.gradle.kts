@@ -18,8 +18,8 @@ android {
         targetSdk = 35
         // Previous organization-signed ZFlip5-Mirror builds reached versionCode 18.
         // Keep every subsequent test build upgradeable over those installations.
-        versionCode = 20
-        versionName = "1.3.0-device-state-engine"
+        versionCode = 21
+        versionName = "1.3.1-display-pipeline-probe"
     }
 
     buildFeatures {
