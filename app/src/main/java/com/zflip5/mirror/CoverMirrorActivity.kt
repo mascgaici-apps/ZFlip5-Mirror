@@ -330,6 +330,7 @@ class CoverMirrorActivity : Activity() {
     private fun updateStatus(message: String) = Unit
 
     companion object {
+        private const val COVER_DISPLAY_ID = 1
         const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
         const val ACTION_CLOSE = "com.zflip5.mirror.action.CLOSE_COVER_MIRROR"
     }
