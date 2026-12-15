@@ -210,7 +210,9 @@ class CoverMirrorActivity : Activity() {
         val action = event.actionMasked
         if (action == MotionEvent.ACTION_DOWN) touchActive = true
         if (!touchActive) return
-        val accepted = runCatching { bridge.sendTouchEvent(action, logicalX, logicalY) }.getOrDefault(false)
+        val accepted = runCatching {
+            bridge.sendTouchEvent(action, logicalX, logicalY, event.x, event.y, surfaceWidth, surfaceHeight)
+        }.getOrDefault(false)
         if (!accepted && action == MotionEvent.ACTION_DOWN) touchActive = false
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) touchActive = false
     }
