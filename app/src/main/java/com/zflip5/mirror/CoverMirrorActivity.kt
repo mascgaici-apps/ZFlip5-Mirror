@@ -23,6 +23,7 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import android.os.Build
 import rikka.shizuku.Shizuku
+import kotlin.math.hypot
 
 /** Hosts a SurfaceView on Samsung's logical cover display (Display 1). */
 class CoverMirrorActivity : Activity() {
@@ -50,17 +51,28 @@ class CoverMirrorActivity : Activity() {
     private var touchPhysicalWidth = 0
     private var touchPhysicalHeight = 0
     private var touchRotation = 0
-    private var touchScale = 1f
-    private var touchOffsetX = 0f
-    private var touchOffsetY = 0f
     private var touchTransform: DisplayContentTransform? = null
+    private var displayScale = 1f
+    private var displayLeft = 0f
+    private var displayTop = 0f
+    private var baseFitScale = 1f
+    private var displaySourceWidth = 0
+    private var displaySourceHeight = 0
+    private var transformGestureActive = false
+    private var suppressTouchUntilAllUp = false
+    private var gestureStartSpan = 0f
+    private var gestureStartScale = 1f
+    private var gestureStartLeft = 0f
+    private var gestureStartTop = 0f
+    private var gestureStartCenterX = 0f
+    private var gestureStartCenterY = 0f
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(26)
+            .version(27)
     }
 
     private val connection = object : ServiceConnection {
@@ -126,6 +138,8 @@ class CoverMirrorActivity : Activity() {
         attached = false
         touchActive = false
         touchTransform = null
+        transformGestureActive = false
+        suppressTouchUntilAllUp = false
         handler.removeCallbacks(retry)
         handler.postDelayed(retry, 180L)
     }
@@ -195,43 +209,107 @@ class CoverMirrorActivity : Activity() {
         })
     }
 
-    /**
-     * Use the same active logical viewport and fit-center transform as the SurfaceControl
-     * mirror layer. No independent rotation or physical-mode guess is applied here.
-     */
+    /** The render layer and this inverse map always share displayScale/displayLeft/displayTop. */
+    private fun initializeDisplayTransform(bridge: IPrivilegedShell): Boolean {
+        val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return false
+        val rotation = viewport.getOrNull(0) ?: -1
+        val width = viewport.getOrNull(1) ?: 0
+        val height = viewport.getOrNull(2) ?: 0
+        if (rotation !in 0..3 || width <= 0 || height <= 0) return false
+        touchRotation = rotation
+        touchPhysicalWidth = width
+        touchPhysicalHeight = height
+        touchSourceWidth = width
+        touchSourceHeight = height
+        displaySourceWidth = width
+        displaySourceHeight = height
+        val fit = DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, width, height)
+        baseFitScale = fit.scale
+        displayScale = fit.scale
+        displayLeft = fit.left
+        displayTop = fit.top
+        touchTransform = null
+        return true
+    }
+
+    private fun currentDisplayTransform(): DisplayContentTransform? {
+        if (displaySourceWidth <= 0 || displaySourceHeight <= 0 ||
+            surfaceWidth <= 0 || surfaceHeight <= 0 || displayScale <= 0f
+        ) return null
+        return DisplayContentTransform(
+            displaySourceWidth, displaySourceHeight, surfaceWidth, surfaceHeight,
+            displayScale, displayLeft, displayTop
+        )
+    }
+
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
         val bridge = remote ?: return
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return
-            touchRotation = viewport.getOrNull(0) ?: -1
-            touchPhysicalWidth = viewport.getOrNull(1) ?: 0
-            touchPhysicalHeight = viewport.getOrNull(2) ?: 0
-            if (touchRotation !in 0..3 || touchPhysicalWidth <= 0 || touchPhysicalHeight <= 0) {
-                touchActive = false
-                touchTransform = null
+        when (event.actionMasked) {
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                if (event.pointerCount >= 2) {
+                    if (touchActive) cancelCurrentInnerTouch(bridge, event)
+                    touchActive = false
+                    touchTransform = null
+                    suppressTouchUntilAllUp = true
+                    transformGestureActive = true
+                    captureTransformGesture(event)
+                }
                 return
             }
-            touchSourceWidth = touchPhysicalWidth
-            touchSourceHeight = touchPhysicalHeight
-            touchTransform = runCatching {
-                DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, touchSourceWidth, touchSourceHeight)
-            }.getOrNull()
+            MotionEvent.ACTION_MOVE -> {
+                if (transformGestureActive && event.pointerCount >= 2) {
+                    updateTransformGesture(bridge, event)
+                    return
+                }
+                if (suppressTouchUntilAllUp) return
+            }
+            MotionEvent.ACTION_POINTER_UP -> {
+                if (transformGestureActive && event.pointerCount - 1 < 2) transformGestureActive = false
+                return
+            }
+            MotionEvent.ACTION_UP -> {
+                if (suppressTouchUntilAllUp) {
+                    suppressTouchUntilAllUp = false
+                    transformGestureActive = false
+                    touchActive = false
+                    touchTransform = null
+                    return
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                if (suppressTouchUntilAllUp) {
+                    suppressTouchUntilAllUp = false
+                    transformGestureActive = false
+                    touchActive = false
+                    touchTransform = null
+                    return
+                }
+            }
+        }
+        if (suppressTouchUntilAllUp || event.pointerCount != 1) return
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            if (displaySourceWidth <= 0 || displaySourceHeight <= 0) {
+                if (!initializeDisplayTransform(bridge)) return
+            } else {
+                val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull()
+                val width = viewport?.getOrNull(1) ?: 0
+                val height = viewport?.getOrNull(2) ?: 0
+                if (width != displaySourceWidth || height != displaySourceHeight) {
+                    if (!initializeDisplayTransform(bridge)) return
+                }
+            }
+            touchTransform = currentDisplayTransform()
         }
         val transform = touchTransform ?: return
         val action = event.actionMasked
-        val mapped = transform.mapCoverPoint(
-            event.x,
-            event.y,
-            clampToContent = action != MotionEvent.ACTION_DOWN
-        )
+        val mapped = transform.mapCoverPoint(event.x, event.y, clampToContent = action != MotionEvent.ACTION_DOWN)
         if (mapped == null) {
             if (action == MotionEvent.ACTION_DOWN) touchActive = false
             return
         }
         if (action == MotionEvent.ACTION_DOWN) touchActive = true
         if (!touchActive) return
-
         val accepted = runCatching {
             bridge.sendTouchEvent(
                 action, mapped.first, mapped.second,
@@ -244,6 +322,59 @@ class CoverMirrorActivity : Activity() {
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             touchActive = false
             touchTransform = null
+        }
+    }
+
+    private fun cancelCurrentInnerTouch(bridge: IPrivilegedShell, event: MotionEvent) {
+        val transform = touchTransform ?: return
+        val mapped = transform.mapCoverPoint(event.getX(0), event.getY(0), clampToContent = true) ?: return
+        runCatching {
+            bridge.sendTouchEvent(
+                MotionEvent.ACTION_CANCEL, mapped.first, mapped.second,
+                event.getX(0), event.getY(0), surfaceWidth, surfaceHeight,
+                touchRotation, touchPhysicalWidth, touchPhysicalHeight,
+                touchSourceWidth, touchSourceHeight
+            )
+        }
+    }
+
+    private fun captureTransformGesture(event: MotionEvent) {
+        if (event.pointerCount < 2) return
+        val x0 = event.getX(0)
+        val y0 = event.getY(0)
+        val x1 = event.getX(1)
+        val y1 = event.getY(1)
+        gestureStartSpan = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(1f)
+        gestureStartCenterX = (x0 + x1) / 2f
+        gestureStartCenterY = (y0 + y1) / 2f
+        gestureStartScale = displayScale
+        gestureStartLeft = displayLeft
+        gestureStartTop = displayTop
+    }
+
+    private fun updateTransformGesture(bridge: IPrivilegedShell, event: MotionEvent) {
+        if (event.pointerCount < 2 || gestureStartSpan <= 0f || baseFitScale <= 0f) return
+        val x0 = event.getX(0)
+        val y0 = event.getY(0)
+        val x1 = event.getX(1)
+        val y1 = event.getY(1)
+        val span = hypot((x1 - x0).toDouble(), (y1 - y0).toDouble()).toFloat().coerceAtLeast(1f)
+        val centerX = (x0 + x1) / 2f
+        val centerY = (y0 + y1) / 2f
+        val ratio = span / gestureStartSpan
+        val nextScale = (gestureStartScale * ratio).coerceIn(baseFitScale * 0.5f, baseFitScale * 4f)
+        val actualRatio = nextScale / gestureStartScale
+        var nextLeft = centerX - (gestureStartCenterX - gestureStartLeft) * actualRatio
+        var nextTop = centerY - (gestureStartCenterY - gestureStartTop) * actualRatio
+        val visible = 56f
+        val contentWidth = displaySourceWidth * nextScale
+        val contentHeight = displaySourceHeight * nextScale
+        nextLeft = nextLeft.coerceIn(visible - contentWidth, surfaceWidth - visible)
+        nextTop = nextTop.coerceIn(visible - contentHeight, surfaceHeight - visible)
+        if (bridge.updateMirrorTransform(nextScale, nextLeft, nextTop)) {
+            displayScale = nextScale
+            displayLeft = nextLeft
+            displayTop = nextTop
         }
     }
 
@@ -303,6 +434,7 @@ class CoverMirrorActivity : Activity() {
             updateStatus(result)
             if (result.startsWith("内屏画面镜像已附加")) {
                 attached = true
+                initializeDisplayTransform(bridge)
                 retries = 0
                 statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
             } else {
