@@ -18,6 +18,7 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -35,6 +36,7 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 class MainActivity : Activity() {
     private lateinit var status: TextView
+    private lateinit var wirelessRecoverySwitch: Switch
     private val binding = AtomicBoolean(false)
     private val permissionRequesting = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -131,9 +133,20 @@ class MainActivity : Activity() {
                 }
             }
         }
+        wirelessRecoverySwitch = Switch(this).apply {
+            text = "无线调试 / Shizuku 开机恢复"
+            isChecked = runCatching {
+                Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
+            }.getOrDefault(false)
+            setPadding(28, 16, 28, 16)
+            setOnCheckedChangeListener { _, checked ->
+                handleWirelessRecoveryToggle(checked)
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(wirelessRecoverySwitch, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
@@ -281,6 +294,89 @@ class MainActivity : Activity() {
             }
         } else {
             bindShell()
+        }
+    }
+
+    private fun handleWirelessRecoveryToggle(enabled: Boolean) {
+        if (!enabled) {
+            runCatching { Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 0) }
+                .onSuccess { showStatus("已请求关闭无线调试。Shizuku 连接可能随之中断。") }
+                .onFailure {
+                    resetWirelessSwitch()
+                    showStatus("关闭无线调试失败：${it.javaClass.simpleName}: ${it.message}")
+                }
+            return
+        }
+
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val network = connectivity.activeNetwork
+        val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
+        if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) != true) {
+            resetWirelessSwitch()
+            showStatus("请先连接已配对并允许无线调试的 Wi‑Fi 网络，再开启恢复开关。")
+            return
+        }
+
+        val bridge = remote
+        if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) {
+            if (bridge == null) {
+                resetWirelessSwitch()
+                showStatus("首次配置需要 Shizuku 正在运行。请先启动 Shizuku，再回来开启此开关。")
+                return
+            }
+            Thread {
+                val grant = runCatching { bridge.prepareWirelessRecovery() }
+                    .getOrElse { "ERROR: ${it.javaClass.simpleName}: ${it.message}" }
+                runOnUiThread {
+                    if (!grant.contains("OK: 两个权限均已验证")) {
+                        resetWirelessSwitch()
+                        showStatus("开机恢复权限配置失败：\n$grant")
+                    } else {
+                        enableWirelessAndVerify()
+                    }
+                }
+            }.start()
+        } else {
+            enableWirelessAndVerify()
+        }
+    }
+
+    private fun enableWirelessAndVerify() {
+        val written = runCatching {
+            Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 1)
+        }.getOrDefault(false)
+        val readBack = runCatching {
+            Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
+        }.getOrDefault(false)
+        if (!written || !readBack) {
+            resetWirelessSwitch()
+            showStatus("系统没有接受无线调试开启请求。此设备上无法使用自动恢复方案。")
+            return
+        }
+        showStatus("无线调试开启请求已写入，正在等待 Shizuku 服务恢复……")
+        waitForShizukuRecovery(0)
+    }
+
+    private fun waitForShizukuRecovery(attempt: Int) {
+        if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
+            showStatus("验证通过：无线调试已开启，Shizuku Binder 也已连接。")
+            return
+        }
+        if (attempt >= 15) {
+            showStatus(
+                "无线调试开关已成功写入，但等待 15 秒仍未检测到 Shizuku 服务。\n" +
+                    "这表示仅开启无线调试还不足以恢复 Shizuku；本实验不会把它误报为成功。"
+            )
+            return
+        }
+        mainHandler.postDelayed({ waitForShizukuRecovery(attempt + 1) }, 1000L)
+    }
+
+    private fun resetWirelessSwitch() {
+        wirelessRecoverySwitch.setOnCheckedChangeListener(null)
+        wirelessRecoverySwitch.isChecked = false
+        wirelessRecoverySwitch.setOnCheckedChangeListener { _, checked ->
+            handleWirelessRecoveryToggle(checked)
         }
     }
 
