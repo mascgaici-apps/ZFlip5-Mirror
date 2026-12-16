@@ -165,12 +165,15 @@ class MainActivity : Activity() {
                         val serviceBinderAlive = runCatching {
                             bridge.asBinder().isBinderAlive && bridge.asBinder().pingBinder()
                         }.getOrDefault(false)
-                        val combinedReport = report + "\\n--- 权限生命周期 ---\\n" +
-                            "无障碍系统开关：" + if (accessibilityEnabled) "已开启" else "未开启" + "\\n" +
-                            "无障碍服务实例：" + if (accessibilityConnected) "已连接" else "未连接" + "\\n" +
-                            "Shizuku Binder：" + if (shizukuBinderAlive) "存活" else "未连接" + "\\n" +
-                            "Shizuku 应用授权：" + if (shizukuPermission) "已授权" else "未授权" + "\\n" +
-                            "特权服务 Binder：" + if (serviceBinderAlive) "存活" else "已断开"
+                        val combinedReport = buildString {
+                            appendLine(report)
+                            appendLine("--- 权限生命周期 ---")
+                            appendLine("无障碍系统开关：" + if (accessibilityEnabled) "已开启" else "未开启")
+                            appendLine("无障碍服务实例：" + if (accessibilityConnected) "已连接" else "未连接")
+                            appendLine("Shizuku Binder：" + if (shizukuBinderAlive) "存活" else "未连接")
+                            appendLine("Shizuku 应用授权：" + if (shizukuPermission) "已授权" else "未授权")
+                            appendLine("特权服务 Binder：" + if (serviceBinderAlive) "存活" else "已断开")
+                        }
                         runOnUiThread {
                             status.text = combinedReport
                             text = "读取触摸诊断报告"
