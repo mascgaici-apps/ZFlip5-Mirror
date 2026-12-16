@@ -3,6 +3,8 @@ package com.zflip5.mirror
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -18,6 +20,7 @@ import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Switch
 import android.widget.TextView
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -178,6 +181,20 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
             text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
         }
+        val wirelessDebugSwitch = Switch(this).apply {
+            text = "一键开启无线调试"
+            textSize = 16f
+            setPadding(28, 18, 28, 18)
+            setOnCheckedChangeListener { _, checked ->
+                if (checked) {
+                    isEnabled = false
+                    runWirelessDebugRecovery {
+                        isEnabled = true
+                        isChecked = false
+                    }
+                }
+            }
+        }
         val diagnosticsButton = Button(this).apply {
             text = "读取触摸诊断报告"
             setOnClickListener {
@@ -218,6 +235,7 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(wirelessDebugSwitch, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
@@ -390,6 +408,55 @@ class MainActivity : Activity() {
         } else {
             bindShell()
         }
+    }
+
+    /** One-shot action: grant WRITE_SECURE_SETTINGS once through Shizuku, then use it after reboot. */
+    private fun runWirelessDebugRecovery(onFinished: () -> Unit) {
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val wifiConnected = runCatching {
+            connectivity.allNetworks.any { network ->
+                connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+            }
+        }.getOrDefault(false)
+        if (!wifiConnected) {
+            showStatus("无法开启无线调试：请先连接 Wi-Fi，然后再点击开关。")
+            onFinished()
+            return
+        }
+        Thread {
+            try {
+                if (checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
+                    val shell = remote
+                    val alive = shell != null && runCatching { shell.asBinder().isBinderAlive && shell.asBinder().pingBinder() }.getOrDefault(false)
+                    if (!alive) {
+                        runOnUiThread {
+                            showStatus("首次设置尚未完成：请先启动 Shizuku 并让 ZFlip5-Mirror 连接成功，再点击此开关一次。之后授予的系统设置权限会跨重启保留。")
+                            onFinished()
+                        }
+                        return@Thread
+                    }
+                    val grant = runCatching { shell!!.execute("pm grant com.zflip5.mirror android.permission.WRITE_SECURE_SETTINGS") }
+                        .getOrElse { "执行授权命令失败：${it.javaClass.simpleName}: ${it.message}" }
+                    if (!grant.startsWith("exit=0") || checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) != PackageManager.PERMISSION_GRANTED) {
+                        runOnUiThread {
+                            showStatus("一次性系统设置授权失败：$grant\n请确认 Shizuku 已获得 ADB Shell 授权后重试。")
+                            onFinished()
+                        }
+                        return@Thread
+                    }
+                }
+                val writeOk = runCatching { Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 1) }.getOrDefault(false)
+                val actual = runCatching { Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) }.getOrDefault(0)
+                val message = if (writeOk && actual == 1) {
+                    "无线调试开关已成功写入并验证为开启。注意：这不会自动启动 Shizuku 服务；如果 Shizuku 没有自行运行，仍需手动启动 Shizuku。"
+                } else {
+                    "系统未确认无线调试已开启（写入结果=$writeOk，adb_wifi_enabled=$actual）。可能受到 One UI / Android 系统策略或网络状态限制。"
+                }
+                runOnUiThread { showStatus(message); onFinished() }
+            } catch (t: Throwable) {
+                runOnUiThread { showStatus("开启无线调试失败：${t.javaClass.simpleName}: ${t.message}"); onFinished() }
+            }
+        }.apply { name = "wireless-debug-recovery"; isDaemon = true; start() }
     }
 
     private fun bindShell() {
