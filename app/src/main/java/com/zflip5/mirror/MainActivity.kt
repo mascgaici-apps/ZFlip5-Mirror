@@ -321,8 +321,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 26
-        private const val APP_VERSION = "1.5.26-logical-layer-geometry"
+        private const val USER_SERVICE_VERSION = 27
+        private const val APP_VERSION = "1.5.27-interactive-transform"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
