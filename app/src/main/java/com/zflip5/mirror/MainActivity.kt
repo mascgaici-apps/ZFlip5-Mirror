@@ -321,8 +321,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.33-single-service-owner"
+        private const val USER_SERVICE_VERSION = 33
+        private const val APP_VERSION = "1.5.34-close-mirror-transactions"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
