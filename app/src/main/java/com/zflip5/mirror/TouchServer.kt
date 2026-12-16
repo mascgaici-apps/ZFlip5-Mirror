@@ -30,7 +30,7 @@ object TouchServer {
         while (true) {
             val line = input.readLine() ?: break
             val parts = line.trim().split(' ')
-            if (parts.size !in 3..4) { println("ERR|malformed|" + line); System.out.flush(); continue }
+            if (parts.size !in 3..6) { println("ERR|malformed|" + line); System.out.flush(); continue }
             val kind = parts[0].singleOrNull()
             val finger = parts[2].split(':')
             if (kind !in listOf('D', 'M', 'U', 'C') || finger.size != 3) {
@@ -40,6 +40,8 @@ object TouchServer {
             val x = finger[1].toFloatOrNull()
             val y = finger[2].toFloatOrNull()
             val mode = parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 2) ?: 0
+            val sourceDownTime = parts.getOrNull(4)?.toLongOrNull()
+            val sourceEventTime = parts.getOrNull(5)?.toLongOrNull()
             if (pointerId == null || x == null || y == null || !x.isFinite() || !y.isFinite()) {
                 println("ERR|invalid_coordinates|" + line); System.out.flush(); continue
             }
@@ -50,15 +52,20 @@ object TouchServer {
                 'C' -> MotionEvent.ACTION_CANCEL
                 else -> continue
             }
+            // Keep the original cover MotionEvent clock so queued MOVE events retain
+            // their real intervals and Android can calculate fling velocity correctly.
             val now = SystemClock.uptimeMillis()
-            if (action == MotionEvent.ACTION_DOWN) downTime = now
+            if (action == MotionEvent.ACTION_DOWN) {
+                downTime = sourceDownTime?.takeIf { it > 0L } ?: now
+            }
+            val eventTime = sourceEventTime?.takeIf { it >= downTime } ?: now
             val properties = arrayOf(MotionEvent.PointerProperties().apply { id = pointerId; toolType = MotionEvent.TOOL_TYPE_FINGER })
             val coordinates = arrayOf(MotionEvent.PointerCoords().apply {
                 this.x = x; this.y = y
                 pressure = if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) 0f else 1f
                 size = 1f
             })
-            val event = MotionEvent.obtain(downTime, now, action, 1, properties, coordinates, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+            val event = MotionEvent.obtain(downTime, eventTime, action, 1, properties, coordinates, 0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
             val started = SystemClock.elapsedRealtime()
             try {
                 setDisplayId.invoke(event, displayId)
