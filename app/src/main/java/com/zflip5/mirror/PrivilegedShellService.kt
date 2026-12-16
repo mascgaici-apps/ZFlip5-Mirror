@@ -22,6 +22,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var appContext: Context? = null
     private val mirrorLock = Any()
     @Volatile private var activeMirrorSurface: SurfaceControl? = null
+    @Volatile private var mirrorSourceWidth = 0
+    @Volatile private var mirrorSourceHeight = 0
+    @Volatile private var mirrorHostWidth = 0
+    @Volatile private var mirrorHostHeight = 0
     private val touchLock = Any()
     private var coverPointerActive = false
     private val touchReplayExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-input-replay").apply { isDaemon = true } }
@@ -207,6 +211,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     layerWidth, layerHeight, logicalWidth, logicalHeight,
                     0, hostWidth, hostHeight
                 )
+                mirrorSourceWidth = logicalWidth
+                mirrorSourceHeight = logicalHeight
+                mirrorHostWidth = hostWidth
+                mirrorHostHeight = hostHeight
                 mirrorTransformInfo = "panelMode=${bufferWidth}x${bufferHeight} layerSpace=${layerWidth}x${layerHeight} viewport=${logicalWidth}x${logicalHeight} inputOrientation=${viewportOrientation} appliedRotation=0 host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}x${"%.1f".format(java.util.Locale.US, transform.displayedHeight)} matrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] pos=(${transform.positionX},${transform.positionY})"
                 val setMatrix = transactionClass.getMethod(
                     "setMatrix", surfaceClass,
@@ -228,6 +236,38 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
                 "镜像创建失败：${cause.javaClass.simpleName}: ${cause.message}"
+            }
+        }
+
+    /** Apply the same live scale/translation used by CoverMirrorActivity's inverse touch mapping. */
+    override fun updateMirrorTransform(scale: Float, positionX: Float, positionY: Float): Boolean =
+        synchronized(mirrorLock) {
+            val mirror = activeMirrorSurface ?: return@synchronized false
+            if (!mirror.isValid || !scale.isFinite() || scale <= 0f ||
+                !positionX.isFinite() || !positionY.isFinite() ||
+                mirrorSourceWidth <= 0 || mirrorSourceHeight <= 0 ||
+                mirrorHostWidth <= 0 || mirrorHostHeight <= 0
+            ) return@synchronized false
+            try {
+                val surfaceClass = SurfaceControl::class.java
+                val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
+                val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+                transactionClass.getMethod(
+                    "setMatrix", surfaceClass,
+                    Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
+                    Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
+                ).invoke(transaction, mirror, scale, 0f, 0f, scale)
+                transactionClass.getMethod(
+                    "setPosition", surfaceClass,
+                    Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
+                ).invoke(transaction, mirror, positionX, positionY)
+                transactionClass.getMethod("apply").invoke(transaction)
+                mirrorTransformInfo = "interactive scale=$scale source=${mirrorSourceWidth}x${mirrorSourceHeight} host=${mirrorHostWidth}x${mirrorHostHeight} pos=(${positionX},${positionY})"
+                true
+            } catch (t: Throwable) {
+                val cause = t.cause ?: t
+                lastTouchResult = "更新镜像位置/缩放失败：${cause.javaClass.simpleName}: ${cause.message}"
+                false
             }
         }
 
@@ -474,6 +514,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         synchronized(touchLock) { stopTouchServerLocked() }
         val mirror = activeMirrorSurface ?: return
         activeMirrorSurface = null
+        mirrorSourceWidth = 0
+        mirrorSourceHeight = 0
+        mirrorHostWidth = 0
+        mirrorHostHeight = 0
         runCatching {
             val surfaceClass = SurfaceControl::class.java
             val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
