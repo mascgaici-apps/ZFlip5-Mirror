@@ -573,6 +573,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun summarize(result: String): String = result.replace('\n', ' ').take(220)
     private fun isAllowedCommand(command: String): Boolean =
+        command == "pm grant com.zflip5.mirror android.permission.WRITE_SECURE_SETTINGS" ||
         command == "id" || command == "dumpsys display" ||
         command == "dumpsys SurfaceFlinger --display-id" ||
         command == "cmd device_state print-states" || command == "cmd device_state state" ||
