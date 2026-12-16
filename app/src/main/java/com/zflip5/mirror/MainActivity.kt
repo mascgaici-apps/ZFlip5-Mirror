@@ -335,19 +335,38 @@ class MainActivity : Activity() {
                         resetWirelessSwitch()
                         showStatus("一次性权限配置失败：\n$grant")
                     } else {
-                        prefs.edit().putBoolean("permissions_verified", true).apply()
-                        enableWirelessAndVerify()
+                        // Bind the one-time manager grant to this exact installed package build.
+                        // If Shizuku is reinstalled/updated, force a fresh privileged verification.
+                        val managerStamp = shizukuManagerInstallStamp()
+                        if (managerStamp == null) {
+                            resetWirelessSwitch()
+                            showStatus("无法读取 Shizuku 管理器安装信息；未保存一次性恢复配置。")
+                        } else {
+                            prefs.edit()
+                                .putBoolean("permissions_verified", true)
+                                .putString("shizuku_manager_install_stamp", managerStamp)
+                                .apply()
+                            enableWirelessAndVerify()
+                        }
                     }
                 }
             }.start()
-        } else if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
-            && permissionsVerified) {
+        } else if (
+            checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED &&
+            permissionsVerified &&
+            prefs.getString("shizuku_manager_install_stamp", null) == shizukuManagerInstallStamp()
+        ) {
             enableWirelessAndVerify()
         } else {
             resetWirelessSwitch()
             showStatus("首次配置需要 Shizuku 服务正在运行。请先启动 Shizuku 并授权，再回来开启此开关。")
         }
     }
+
+    private fun shizukuManagerInstallStamp(): String? = runCatching {
+        val info = packageManager.getPackageInfo("moe.shizuku.privileged.api", 0)
+        "${info.longVersionCode}:${info.lastUpdateTime}"
+    }.getOrNull()
 
     private fun enableWirelessAndVerify() {
         val writes = runCatching {
