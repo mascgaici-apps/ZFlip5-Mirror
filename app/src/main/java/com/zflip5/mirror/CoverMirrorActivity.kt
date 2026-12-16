@@ -337,7 +337,8 @@ class CoverMirrorActivity : Activity() {
                 action, mapped.first, mapped.second,
                 event.x, event.y, surfaceWidth, surfaceHeight,
                 touchRotation, touchPhysicalWidth, touchPhysicalHeight,
-                touchSourceWidth, touchSourceHeight
+                touchSourceWidth, touchSourceHeight,
+                event.downTime, event.eventTime
             )
         }.getOrDefault(false)
         if (!accepted && action == MotionEvent.ACTION_DOWN) touchActive = false
