@@ -81,7 +81,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(34)
+            .version(35)
     }
 
     private val connection = object : ServiceConnection {
@@ -129,6 +129,35 @@ class CoverMirrorActivity : Activity() {
         }
     }
     private val retry = Runnable { tryAttach() }
+    private val lifecycleWatchdog = object : Runnable {
+        override fun run() {
+            if (isFinishing || isDestroyed || !resumed) return
+            val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+            if (!binderAlive) {
+                if (remote != null || bindingRequested) {
+                    handleShellDisconnected("Shizuku Binder 已断开，等待服务恢复……")
+                }
+            } else {
+                val permissionGranted = runCatching {
+                    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+                val bridgeAlive = remote?.let { bridge ->
+                    runCatching { bridge.asBinder().isBinderAlive && bridge.asBinder().pingBinder() }.getOrDefault(false)
+                } ?: false
+                if (!permissionGranted) {
+                    if (remote != null || bindingRequested) {
+                        handleShellDisconnected("Shizuku 授权已失效，请返回主应用重新授权。")
+                    }
+                } else if (!bridgeAlive) {
+                    if (remote != null) handleShellDisconnected("特权服务 Binder 已失效，正在重连……")
+                    ensureBound()
+                    if (!attached) scheduleAttach()
+                }
+            }
+            handler.postDelayed(this, 2000L)
+        }
+    }
+    private var resumed = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -146,6 +175,9 @@ class CoverMirrorActivity : Activity() {
     override fun onResume() {
         super.onResume()
         runCatching { displayManager.registerDisplayListener(sourceDisplayListener, handler) }
+        resumed = true
+        handler.removeCallbacks(lifecycleWatchdog)
+        handler.post(lifecycleWatchdog)
         ensureBound()
         val decor = window.peekDecorView()
         if (decor != null) decor.post { hideSystemBars() }
@@ -153,6 +185,8 @@ class CoverMirrorActivity : Activity() {
     }
 
     override fun onPause() {
+        resumed = false
+        handler.removeCallbacks(lifecycleWatchdog)
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
         runCatching { displayManager.unregisterDisplayListener(sourceDisplayListener) }
@@ -192,6 +226,8 @@ class CoverMirrorActivity : Activity() {
     }
 
     override fun onDestroy() {
+        resumed = false
+        handler.removeCallbacks(lifecycleWatchdog)
         handler.removeCallbacks(retry)
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
@@ -585,8 +621,9 @@ class CoverMirrorActivity : Activity() {
 
     private fun retryAttachLater(message: String? = null) {
         if (message != null) updateStatus(message)
-        retries++
-        if (retries <= 50) handler.postDelayed(retry, 100L)
+        retries = (retries + 1).coerceAtMost(6)
+        val delay = (100L shl (retries - 1)).coerceAtMost(3200L)
+        if (resumed && !isFinishing && !isDestroyed) handler.postDelayed(retry, delay)
     }
 
     private fun detachQuietly() {
