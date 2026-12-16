@@ -60,6 +60,11 @@ class CoverMirrorActivity : Activity() {
     private var baseFitScale = 1f
     private var displaySourceWidth = 0
     private var displaySourceHeight = 0
+    // Keep the host geometry that belongs to the active transform. SurfaceView may
+    // already have its new dimensions by the time a rotation callback is delivered.
+    private var displayHostWidth = 0
+    private var displayHostHeight = 0
+    private var displayOrientationKey = "portrait"
     private var zoomFactor = 1f
     private var transformGestureActive = false
     private var suppressTouchUntilAllUp = false
@@ -75,7 +80,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(28)
+            .version(29)
     }
 
     private val connection = object : ServiceConnection {
@@ -140,6 +145,8 @@ class CoverMirrorActivity : Activity() {
     /** Rebuild the mirrored layer when the inner display changes orientation or geometry. */
     private fun refreshMirrorForRotation() {
         if (isFinishing || isDestroyed) return
+        handler.removeCallbacks(persistTransform)
+        persistDisplayTransform()
         attached = false
         touchActive = false
         touchTransform = null
@@ -202,6 +209,10 @@ class CoverMirrorActivity : Activity() {
                 scheduleAttach()
             }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                if (surfaceWidth > 0 && surfaceHeight > 0 && (surfaceWidth != width || surfaceHeight != height)) {
+                    handler.removeCallbacks(persistTransform)
+                    persistDisplayTransform()
+                }
                 surfaceWidth = width
                 surfaceHeight = height
                 surfaceReady = true
@@ -230,12 +241,18 @@ class CoverMirrorActivity : Activity() {
         touchSourceHeight = height
         displaySourceWidth = width
         displaySourceHeight = height
+        displayHostWidth = surfaceWidth
+        displayHostHeight = surfaceHeight
+        displayOrientationKey = if (width >= height) "landscape" else "portrait"
         val fit = DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, width, height)
         baseFitScale = fit.scale
-        zoomFactor = transformPreferences.getFloat("zoom_factor", 1f).coerceIn(0.5f, 4f)
+        val zoomKey = "zoom_factor_$displayOrientationKey"
+        val centerXKey = "center_x_$displayOrientationKey"
+        val centerYKey = "center_y_$displayOrientationKey"
+        zoomFactor = (if (transformPreferences.contains(zoomKey)) transformPreferences.getFloat(zoomKey, 1f) else transformPreferences.getFloat("zoom_factor", 1f)).coerceIn(0.5f, 4f)
         displayScale = baseFitScale * zoomFactor
-        val centerX = transformPreferences.getFloat("center_x", 0.5f).coerceIn(0f, 1f) * surfaceWidth
-        val centerY = transformPreferences.getFloat("center_y", 0.5f).coerceIn(0f, 1f) * surfaceHeight
+        val centerX = (if (transformPreferences.contains(centerXKey)) transformPreferences.getFloat(centerXKey, 0.5f) else transformPreferences.getFloat("center_x", 0.5f)).coerceIn(0f, 1f) * surfaceWidth
+        val centerY = (if (transformPreferences.contains(centerYKey)) transformPreferences.getFloat(centerYKey, 0.5f) else transformPreferences.getFloat("center_y", 0.5f)).coerceIn(0f, 1f) * surfaceHeight
         val visible = 56f
         val contentWidth = width * displayScale
         val contentHeight = height * displayScale
@@ -406,13 +423,16 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun persistDisplayTransform() {
-        if (surfaceWidth <= 0 || surfaceHeight <= 0 || baseFitScale <= 0f) return
-        val centerX = (displayLeft + displaySourceWidth * displayScale / 2f) / surfaceWidth
-        val centerY = (displayTop + displaySourceHeight * displayScale / 2f) / surfaceHeight
+        if (displayHostWidth <= 0 || displayHostHeight <= 0 || displaySourceWidth <= 0 || displaySourceHeight <= 0 || baseFitScale <= 0f) return
+        // Persist against the geometry used to calculate this transform, never the
+        // possibly already-rotated SurfaceView dimensions. Store portrait and
+        // landscape independently so each orientation returns to its own anchor.
+        val centerX = (displayLeft + displaySourceWidth * displayScale / 2f) / displayHostWidth
+        val centerY = (displayTop + displaySourceHeight * displayScale / 2f) / displayHostHeight
         transformPreferences.edit()
-            .putFloat("zoom_factor", zoomFactor.coerceIn(0.5f, 4f))
-            .putFloat("center_x", centerX.coerceIn(0f, 1f))
-            .putFloat("center_y", centerY.coerceIn(0f, 1f))
+            .putFloat("zoom_factor_$displayOrientationKey", zoomFactor.coerceIn(0.5f, 4f))
+            .putFloat("center_x_$displayOrientationKey", centerX.coerceIn(0f, 1f))
+            .putFloat("center_y_$displayOrientationKey", centerY.coerceIn(0f, 1f))
             .apply()
     }
 
