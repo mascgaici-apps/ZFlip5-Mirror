@@ -131,7 +131,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.31-anchor-drift-fix-signed-update-v71
+          name: ZFlip5-Mirror-1.5.32-single-mirror-layer-signed-update-v72
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
