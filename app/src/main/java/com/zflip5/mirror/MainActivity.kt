@@ -458,8 +458,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 35
-        private const val APP_VERSION = "1.5.36-permission-watchdog"
+        private const val USER_SERVICE_VERSION = 36
+        private const val APP_VERSION = "1.5.37-lifecycle-race-guard"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
