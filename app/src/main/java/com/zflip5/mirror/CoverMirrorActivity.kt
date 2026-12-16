@@ -356,7 +356,8 @@ class CoverMirrorActivity : Activity() {
                 MotionEvent.ACTION_CANCEL, mapped.first, mapped.second,
                 event.getX(0), event.getY(0), surfaceWidth, surfaceHeight,
                 touchRotation, touchPhysicalWidth, touchPhysicalHeight,
-                touchSourceWidth, touchSourceHeight
+                touchSourceWidth, touchSourceHeight,
+                event.downTime, event.eventTime
             )
         }
     }
