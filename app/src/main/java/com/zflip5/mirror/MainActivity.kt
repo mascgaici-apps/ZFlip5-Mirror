@@ -376,6 +376,9 @@ class MainActivity : Activity() {
             remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
         }
         remote = null
+        if (binding.get()) {
+            runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+        }
         binding.set(false)
         shellDeathRecipient = null
         showStatus(message)
