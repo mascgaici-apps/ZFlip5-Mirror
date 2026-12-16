@@ -1,5 +1,5 @@
 name: Android signed build
-# Keep SurfaceControl mirroring; validate touch timing and stable orientation-specific transform persistence.
+# Keep SurfaceControl mirroring; validate touch timing, per-orientation anchors, and single-owner mirror teardown.
 
 on:
   push:
