@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 76
-        versionName = "1.5.36-permission-watchdog"
+        versionCode = 77
+        versionName = "1.5.37-lifecycle-race-guard"
     }
 
     buildFeatures {
