@@ -251,8 +251,13 @@ class CoverMirrorActivity : Activity() {
         val centerYKey = "center_y_$displayOrientationKey"
         zoomFactor = (if (transformPreferences.contains(zoomKey)) transformPreferences.getFloat(zoomKey, 1f) else transformPreferences.getFloat("zoom_factor", 1f)).coerceIn(0.5f, 4f)
         displayScale = baseFitScale * zoomFactor
-        val centerX = (if (transformPreferences.contains(centerXKey)) transformPreferences.getFloat(centerXKey, 0.5f) else transformPreferences.getFloat("center_x", 0.5f)).coerceIn(0f, 1f) * surfaceWidth
-        val centerY = (if (transformPreferences.contains(centerYKey)) transformPreferences.getFloat(centerYKey, 0.5f) else transformPreferences.getFloat("center_y", 0.5f)).coerceIn(0f, 1f) * surfaceHeight
+        // The content center is allowed to lie outside the viewport when the
+        // image is zoomed and panned. Clamping the normalized anchor to [0, 1]
+        // here would pull it toward the viewport on every restore/rotation.
+        val centerXFraction = (if (transformPreferences.contains(centerXKey)) transformPreferences.getFloat(centerXKey, 0.5f) else transformPreferences.getFloat("center_x", 0.5f)).coerceIn(-4f, 5f)
+        val centerYFraction = (if (transformPreferences.contains(centerYKey)) transformPreferences.getFloat(centerYKey, 0.5f) else transformPreferences.getFloat("center_y", 0.5f)).coerceIn(-4f, 5f)
+        val centerX = centerXFraction * surfaceWidth
+        val centerY = centerYFraction * surfaceHeight
         val visible = 56f
         val contentWidth = width * displayScale
         val contentHeight = height * displayScale
@@ -431,8 +436,8 @@ class CoverMirrorActivity : Activity() {
         val centerY = (displayTop + displaySourceHeight * displayScale / 2f) / displayHostHeight
         transformPreferences.edit()
             .putFloat("zoom_factor_$displayOrientationKey", zoomFactor.coerceIn(0.5f, 4f))
-            .putFloat("center_x_$displayOrientationKey", centerX.coerceIn(0f, 1f))
-            .putFloat("center_y_$displayOrientationKey", centerY.coerceIn(0f, 1f))
+            .putFloat("center_x_$displayOrientationKey", centerX.coerceIn(-4f, 5f))
+            .putFloat("center_y_$displayOrientationKey", centerY.coerceIn(-4f, 5f))
             .apply()
     }
 
