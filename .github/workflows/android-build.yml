@@ -1,5 +1,5 @@
 name: Android signed build
-# Keep SurfaceControl mirroring; synchronously validate and instrument the first Shizuku touch gesture.
+# Keep SurfaceControl mirroring; validate touch timing and stable orientation-specific transform persistence.
 
 on:
   push:
@@ -131,7 +131,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.29-swipe-timing-signed-update-v69
+          name: ZFlip5-Mirror-1.5.30-orientation-anchor-signed-update-v70
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
