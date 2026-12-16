@@ -147,13 +147,17 @@ class CoverMirrorActivity : Activity() {
         if (isFinishing || isDestroyed) return
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
+        // Tear down the previous mirror root before the host Surface is reused.
+        // Rotation/display callbacks can arrive more than once for one transition;
+        // every rebuild must start from a clean, single-layer state.
         attached = false
         touchActive = false
         touchTransform = null
         transformGestureActive = false
         suppressTouchUntilAllUp = false
         handler.removeCallbacks(retry)
-        handler.postDelayed(retry, 180L)
+        detachQuietly()
+        handler.postDelayed(retry, 260L)
     }
 
     override fun onNewIntent(intent: android.content.Intent) {
@@ -213,10 +217,18 @@ class CoverMirrorActivity : Activity() {
                     handler.removeCallbacks(persistTransform)
                     persistDisplayTransform()
                 }
+                val geometryChanged = surfaceWidth != 0 && surfaceHeight != 0 &&
+                    (surfaceWidth != width || surfaceHeight != height)
                 surfaceWidth = width
                 surfaceHeight = height
                 surfaceReady = true
-                attached = false
+                if (geometryChanged) {
+                    attached = false
+                    // A resized host Surface must not retain a mirror root from its old geometry.
+                    detachQuietly()
+                } else {
+                    attached = false
+                }
                 scheduleAttach()
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
