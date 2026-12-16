@@ -4,6 +4,7 @@ import android.view.SurfaceControl;
 
 interface IPrivilegedShell {
     String execute(String command);
+    String prepareWirelessRecovery();
     int getUid();
     String getTouchStatus();
     String getTouchDiagnostics();
