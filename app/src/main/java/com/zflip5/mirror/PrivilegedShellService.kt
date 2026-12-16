@@ -436,7 +436,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun sendTouchEvent(
         action: Int, x: Float, y: Float, coverX: Float, coverY: Float,
         coverWidth: Int, coverHeight: Int, rotation: Int,
-        physicalWidth: Int, physicalHeight: Int, logicalWidth: Int, logicalHeight: Int
+        physicalWidth: Int, physicalHeight: Int, logicalWidth: Int, logicalHeight: Int,
+        downTime: Long, eventTime: Long
     ): Boolean = synchronized(touchLock) {
         val kind = when (action) {
             android.view.MotionEvent.ACTION_DOWN -> 'D'
@@ -454,7 +455,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
             return@synchronized false
         }
-        val queued = writeTouchLocked(kind, x, y)
+        val queued = writeTouchLocked(kind, x, y, downTime, eventTime)
         if (kind == 'U' || kind == 'C') {
             if (activeGestureMode == 2) diagnosticModeArmed = false
             activeGestureMode = 0
@@ -462,13 +463,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         queued
     }
 
-    private fun writeTouchLocked(kind: Char, x: Float, y: Float): Boolean {
+    private fun writeTouchLocked(kind: Char, x: Float, y: Float, downTime: Long, eventTime: Long): Boolean {
         val writer = touchWriter
         if (writer == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时输入进程未运行，事件 $kind 未发送"
             return false
         }
-        val line = "$kind 0 0:$x:$y $activeGestureMode"
+        val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime"
         val generation = touchGeneration
         return try {
             touchWriteExecutor.execute {
