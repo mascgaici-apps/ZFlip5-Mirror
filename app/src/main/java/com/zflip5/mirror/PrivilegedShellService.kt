@@ -523,7 +523,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         mirrorHostHeight = 0
         if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
-            val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
+            val transactionClass = Class.forName("android.view.SurfaceControl" + 36.toChar() + "Transaction")
             val transaction = runCatching {
                 transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
             }.getOrNull()
