@@ -50,7 +50,7 @@ class MainActivity : Activity() {
             val enabled = isAccessibilityServiceEnabled()
             val connected = MirrorTouchAccessibilityService.isConnected()
             if (enabled && !connected) {
-                status.text = "无障碍开关仍为开启，但服务进程当前未连接。Android 正在尝试恢复；如果持续不恢复，请到无障碍设置关闭再开启该服务。\\n\\n" +
+                status.text = "无障碍开关仍为开启，但服务进程当前未连接。Android 正在尝试恢复；如果持续不恢复，请到无障碍设置关闭再开启该服务。\n\n" +
                     "Shizuku 状态：" + if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "Binder 已连接" else "Binder 未连接"
             }
             mainHandler.postDelayed(this, 2500L)
