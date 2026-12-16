@@ -513,19 +513,31 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun stopSurfaceMirrorLocked() {
         synchronized(touchLock) { stopTouchServerLocked() }
-        val mirror = activeMirrorSurface ?: return
+        // Clear ownership before invoking hidden SurfaceControl APIs so a failed
+        // remove cannot leave this service believing an obsolete layer is active.
+        val mirror = activeMirrorSurface
         activeMirrorSurface = null
         mirrorSourceWidth = 0
         mirrorSourceHeight = 0
         mirrorHostWidth = 0
         mirrorHostHeight = 0
-        runCatching {
+        if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
-            val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
-            val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-            transactionClass.getMethod("remove", surfaceClass).invoke(transaction, mirror)
-            transactionClass.getMethod("apply").invoke(transaction)
-            runCatching { surfaceClass.getMethod("release").invoke(mirror) }
+            val transactionClass = Class.forName("android.view.SurfaceControl\\$Transaction")
+            val transaction = runCatching {
+                transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            }.getOrNull()
+            try {
+                if (transaction != null) {
+                    runCatching {
+                        transactionClass.getMethod("remove", surfaceClass).invoke(transaction, mirror)
+                        transactionClass.getMethod("apply").invoke(transaction)
+                    }
+                }
+            } finally {
+                runCatching { transactionClass.getMethod("close").invoke(transaction) }
+                runCatching { surfaceClass.getMethod("release").invoke(mirror) }
+            }
         }
     }
 
