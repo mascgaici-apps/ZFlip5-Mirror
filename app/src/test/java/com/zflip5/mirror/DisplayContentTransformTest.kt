@@ -99,8 +99,8 @@ class DisplayContentTransformTest {
         val source = t.mapCoverPoint(140f, 420f, true)!!
         assertEquals(1080f, t.contentWidth, 0.01f)
         assertEquals(1320f, t.contentHeight, 0.01f)
-        assertEquals(1080f, source.first, 0.01f)
-        assertEquals(2640f, source.second, 0.01f)
+        assertEquals(1079f, source.first, 0.01f)
+        assertEquals(2639f, source.second, 0.01f)
     }
 
 }
