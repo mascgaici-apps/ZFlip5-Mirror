@@ -299,12 +299,17 @@ class MainActivity : Activity() {
 
     private fun handleWirelessRecoveryToggle(enabled: Boolean) {
         if (!enabled) {
-            runCatching { Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 0) }
-                .onSuccess { showStatus("已请求关闭无线调试。Shizuku 连接可能随之中断。") }
-                .onFailure {
+            val result = runCatching { Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 0) }
+                .getOrElse {
                     resetWirelessSwitch()
                     showStatus("关闭无线调试失败：${it.javaClass.simpleName}: ${it.message}")
+                    return
                 }
+            if (result) showStatus("已请求关闭无线调试。Shizuku 连接可能随之中断。")
+            else {
+                resetWirelessSwitch()
+                showStatus("系统未接受关闭无线调试请求。")
+            }
             return
         }
 
