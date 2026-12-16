@@ -15,11 +15,9 @@ import android.view.accessibility.AccessibilityEvent
  */
 class MirrorTouchAccessibilityService : AccessibilityService() {
     @Volatile private var connected = false
-    @Volatile private var interrupted = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        interrupted = false
         connected = true
         instance = this
         reportGestureStatus("无障碍服务已连接")
@@ -28,14 +26,12 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
 
     override fun onInterrupt() {
-        interrupted = true
         LiveTouch.cancel(this)
         reportGestureStatus("无障碍服务收到系统中断，正在等待系统恢复")
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
         connected = false
-        interrupted = false
         LiveTouch.cancel(this)
         if (instance === this) instance = null
         return super.onUnbind(intent)
@@ -49,7 +45,7 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    internal fun isServiceReady(): Boolean = connected && !interrupted
+    internal fun isServiceReady(): Boolean = connected
 
     @Volatile var gestureStatusListener: ((String) -> Unit)? = null
     @Volatile private var lastGestureStatus: String = "尚未收到手势回调"
