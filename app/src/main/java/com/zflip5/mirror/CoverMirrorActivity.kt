@@ -80,7 +80,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(29)
+            .version(32)
     }
 
     private val connection = object : ServiceConnection {
@@ -175,8 +175,10 @@ class CoverMirrorActivity : Activity() {
         persistDisplayTransform()
         Shizuku.removeBinderReceivedListener(binderReceived)
         Shizuku.removeBinderDeadListener(binderDead)
+        // Always detach on Activity destruction, including system recreation and
+        // display/task teardown. Otherwise a SurfaceControl child can outlive its host.
+        detachQuietly()
         if (isFinishing) {
-            detachQuietly()
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
             if (bindingRequested || remote != null) {
