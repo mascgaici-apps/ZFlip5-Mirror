@@ -39,6 +39,7 @@ class MainActivity : Activity() {
     private lateinit var wirelessRecoverySwitch: Switch
     private val binding = AtomicBoolean(false)
     private val permissionRequesting = AtomicBoolean(false)
+    private val wirelessActionRunning = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
     private var dialogShowing = false
@@ -303,6 +304,12 @@ class MainActivity : Activity() {
             resetWirelessSwitch()
             return
         }
+        // Prevent repeated taps from starting parallel permission grants or settings writes.
+        if (!wirelessActionRunning.compareAndSet(false, true)) {
+            resetWirelessSwitch()
+            return
+        }
+        wirelessRecoverySwitch.isEnabled = false
 
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
         val network = connectivity.activeNetwork
@@ -385,8 +392,10 @@ class MainActivity : Activity() {
     }
 
     private fun resetWirelessSwitch() {
+        wirelessActionRunning.set(false)
         wirelessRecoverySwitch.setOnCheckedChangeListener(null)
         wirelessRecoverySwitch.isChecked = false
+        wirelessRecoverySwitch.isEnabled = true
         wirelessRecoverySwitch.setOnCheckedChangeListener { _, checked ->
             handleWirelessRecoveryToggle(checked)
         }
