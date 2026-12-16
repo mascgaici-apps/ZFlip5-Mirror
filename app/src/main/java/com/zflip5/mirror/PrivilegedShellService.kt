@@ -183,7 +183,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 if (!created) return@synchronized "错误：系统拒绝创建内屏画面镜像。"
                 activeMirrorSurface = mirrorSurface
 
-                val transactionClass = Class.forName("android.view.SurfaceControl${'
+            val transactionClass = Class.forName("android.view.SurfaceControl" + '$' + "Transaction")
                 val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
                 transactionClass.getMethod("reparent", surfaceClass, surfaceClass).invoke(transaction, mirrorSurface, hostSurface)
                 transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType!!).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
