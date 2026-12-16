@@ -30,8 +30,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Single-purpose launcher. Accessibility is checked first because it is the
- * supported single-finger input route; Shizuku is checked only after the user
- * has enabled the service in Android Settings.
+ * required system service readiness gate; Shizuku provides the privileged display
+ * and live input process. Their lifecycles are monitored independently.
  */
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -354,6 +354,9 @@ class MainActivity : Activity() {
     }
 
     private fun handleShellDisconnected(message: String) {
+        shellDeathRecipient?.let { death ->
+            remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
+        }
         remote = null
         binding.set(false)
         shellDeathRecipient = null
@@ -393,8 +396,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 33
-        private const val APP_VERSION = "1.5.34-close-mirror-transactions"
+        private const val USER_SERVICE_VERSION = 34
+        private const val APP_VERSION = "1.5.35-permission-lifecycle"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
