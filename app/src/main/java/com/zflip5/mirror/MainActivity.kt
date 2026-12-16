@@ -27,6 +27,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Single-purpose launcher. Accessibility is checked first because it is the
@@ -37,6 +38,8 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private val binding = AtomicBoolean(false)
     private val permissionRequesting = AtomicBoolean(false)
+    private val mirrorStarting = AtomicBoolean(false)
+    private val connectionGeneration = AtomicLong(0L)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
     private var shellDeathRecipient: IBinder.DeathRecipient? = null
@@ -113,11 +116,25 @@ class MainActivity : Activity() {
             shellDeathRecipient = death
             runCatching { service.linkToDeath(death, 0) }
             remote = bridge
+            val generation = connectionGeneration.incrementAndGet()
+            if (!mirrorStarting.compareAndSet(false, true)) {
+                showStatus("特权服务已连接，正在等待当前初始化任务完成……")
+                return
+            }
             showStatus("Shizuku 授权有效，特权服务已连接；正在初始化内屏显示……")
             Thread {
                 val result = runCatching { bridge.startInnerMirror() }
                     .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
-                showStatus(result)
+                runOnUiThread {
+                    mirrorStarting.set(false)
+                    val current = remote
+                    val stillCurrent = connectionGeneration.get() == generation &&
+                        current?.asBinder() === service &&
+                        runCatching { service.isBinderAlive && service.pingBinder() }.getOrDefault(false)
+                    if (stillCurrent) {
+                        showStatus(result)
+                    }
+                }
             }.start()
         }
 
@@ -246,6 +263,8 @@ class MainActivity : Activity() {
             remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
         }
         shellDeathRecipient = null
+        connectionGeneration.incrementAndGet()
+        mirrorStarting.set(false)
         if (binding.get() || remote != null) {
             // Release this Activity's client binding even on system recreation.
             // The daemon service remains available to another active Cover Activity.
@@ -394,6 +413,8 @@ class MainActivity : Activity() {
     }
 
     private fun handleShellDisconnected(message: String) {
+        connectionGeneration.incrementAndGet()
+        mirrorStarting.set(false)
         shellDeathRecipient?.let { death ->
             remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
         }
