@@ -180,16 +180,12 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 val mirrorMethod = iwmClass.getMethod("mirrorDisplay", Int::class.javaPrimitiveType!!, surfaceClass)
                     .apply { isAccessible = true }
                 val created = mirrorMethod.invoke(wm, SOURCE_DISPLAY_ID, mirrorSurface) as? Boolean ?: false
-                if (!created) {
-                    runCatching { surfaceClass.getMethod("release").invoke(mirrorSurface) }
-                    return@synchronized "错误：系统拒绝创建内屏画面镜像。"
-                }
+                if (!created) return@synchronized "错误：系统拒绝创建内屏画面镜像。"
                 activeMirrorSurface = mirrorSurface
 
                 val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
                 val transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-                try {
-                    transactionClass.getMethod("reparent", surfaceClass, surfaceClass).invoke(transaction, mirrorSurface, hostSurface)
+                transactionClass.getMethod("reparent", surfaceClass, surfaceClass).invoke(transaction, mirrorSurface, hostSurface)
                 transactionClass.getMethod("setLayer", surfaceClass, Int::class.javaPrimitiveType!!).invoke(transaction, mirrorSurface, Int.MAX_VALUE)
                 val viewport = getInputViewportGeometry()
                 val viewportOrientation = viewport.getOrNull(0) ?: -1
@@ -236,9 +232,6 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
                 "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n镜像图层坐标：${layerWidth}×${layerHeight} 输入方向=${viewportOrientation} 图层额外旋转=0°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
-                } finally {
-                    runCatching { transactionClass.getMethod("close").invoke(transaction) }
-                }
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
@@ -530,7 +523,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         mirrorHostHeight = 0
         if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
-            val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
+            val transactionClass = Class.forName("android.view.SurfaceControl\\$Transaction")
             val transaction = runCatching {
                 transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
             }.getOrNull()
@@ -573,7 +566,6 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun summarize(result: String): String = result.replace('\n', ' ').take(220)
     private fun isAllowedCommand(command: String): Boolean =
-        command == "pm grant com.zflip5.mirror android.permission.WRITE_SECURE_SETTINGS" ||
         command == "id" || command == "dumpsys display" ||
         command == "dumpsys SurfaceFlinger --display-id" ||
         command == "cmd device_state print-states" || command == "cmd device_state state" ||
