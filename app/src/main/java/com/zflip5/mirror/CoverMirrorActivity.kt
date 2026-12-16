@@ -81,7 +81,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(33)
+            .version(34)
     }
 
     private val connection = object : ServiceConnection {
@@ -521,6 +521,9 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun handleShellDisconnected(message: String) {
+        shellDeathRecipient?.let { death ->
+            remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
+        }
         remote = null
         bindingRequested = false
         attached = false
