@@ -30,6 +30,8 @@ class CoverMirrorActivity : Activity() {
     private lateinit var surfaceView: SurfaceView
     private lateinit var statusView: TextView
     private val handler = Handler(Looper.getMainLooper())
+    private val transformPreferences by lazy { getSharedPreferences("mirror_transform", MODE_PRIVATE) }
+    private val persistTransform = Runnable { persistDisplayTransform() }
     private val displayManager by lazy { getSystemService(DisplayManager::class.java) }
     private val sourceDisplayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = Unit
@@ -58,6 +60,7 @@ class CoverMirrorActivity : Activity() {
     private var baseFitScale = 1f
     private var displaySourceWidth = 0
     private var displaySourceHeight = 0
+    private var zoomFactor = 1f
     private var transformGestureActive = false
     private var suppressTouchUntilAllUp = false
     private var gestureStartSpan = 0f
@@ -123,6 +126,8 @@ class CoverMirrorActivity : Activity() {
     }
 
     override fun onPause() {
+        handler.removeCallbacks(persistTransform)
+        persistDisplayTransform()
         runCatching { displayManager.unregisterDisplayListener(sourceDisplayListener) }
         super.onPause()
     }
@@ -155,6 +160,8 @@ class CoverMirrorActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retry)
+        handler.removeCallbacks(persistTransform)
+        persistDisplayTransform()
         Shizuku.removeBinderReceivedListener(binderReceived)
         Shizuku.removeBinderDeadListener(binderDead)
         if (isFinishing) {
@@ -225,10 +232,25 @@ class CoverMirrorActivity : Activity() {
         displaySourceHeight = height
         val fit = DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, width, height)
         baseFitScale = fit.scale
-        displayScale = fit.scale
-        displayLeft = fit.left
-        displayTop = fit.top
+        zoomFactor = transformPreferences.getFloat("zoom_factor", 1f).coerceIn(0.5f, 4f)
+        displayScale = baseFitScale * zoomFactor
+        val centerX = transformPreferences.getFloat("center_x", 0.5f).coerceIn(0f, 1f) * surfaceWidth
+        val centerY = transformPreferences.getFloat("center_y", 0.5f).coerceIn(0f, 1f) * surfaceHeight
+        val visible = 56f
+        val contentWidth = width * displayScale
+        val contentHeight = height * displayScale
+        displayLeft = (centerX - contentWidth / 2f).coerceIn(visible - contentWidth, surfaceWidth - visible)
+        displayTop = (centerY - contentHeight / 2f).coerceIn(visible - contentHeight, surfaceHeight - visible)
         touchTransform = null
+        val restored = runCatching {
+            bridge.updateMirrorTransform(displayScale, displayLeft, displayTop)
+        }.getOrDefault(false)
+        if (!restored) {
+            displayScale = fit.scale
+            displayLeft = fit.left
+            displayTop = fit.top
+            zoomFactor = 1f
+        }
         return true
     }
 
@@ -373,9 +395,23 @@ class CoverMirrorActivity : Activity() {
         nextTop = nextTop.coerceIn(visible - contentHeight, surfaceHeight - visible)
         if (bridge.updateMirrorTransform(nextScale, nextLeft, nextTop)) {
             displayScale = nextScale
+            zoomFactor = (displayScale / baseFitScale).coerceIn(0.5f, 4f)
+            handler.removeCallbacks(persistTransform)
+            handler.postDelayed(persistTransform, 350L)
             displayLeft = nextLeft
             displayTop = nextTop
         }
+    }
+
+    private fun persistDisplayTransform() {
+        if (surfaceWidth <= 0 || surfaceHeight <= 0 || baseFitScale <= 0f) return
+        val centerX = (displayLeft + displaySourceWidth * displayScale / 2f) / surfaceWidth
+        val centerY = (displayTop + displaySourceHeight * displayScale / 2f) / surfaceHeight
+        transformPreferences.edit()
+            .putFloat("zoom_factor", zoomFactor.coerceIn(0.5f, 4f))
+            .putFloat("center_x", centerX.coerceIn(0f, 1f))
+            .putFloat("center_y", centerY.coerceIn(0f, 1f))
+            .apply()
     }
 
     private fun hideSystemBars() {
