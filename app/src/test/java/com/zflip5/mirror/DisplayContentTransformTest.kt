@@ -97,7 +97,7 @@ class DisplayContentTransformTest {
     @Test fun zoomedImageCanBeMovedAndClampedAtItsVisibleArea() {
         val t = DisplayContentTransform(1080, 2640, 748, 720, 0.5f, -400f, -900f)
         val source = t.mapCoverPoint(140f, 420f, true)!!
-        assertEquals(1080f, t.contentWidth, 0.01f)
+        assertEquals(540f, t.contentWidth, 0.01f)
         assertEquals(1320f, t.contentHeight, 0.01f)
         assertEquals(1079f, source.first, 0.01f)
         assertEquals(2639f, source.second, 0.01f)
