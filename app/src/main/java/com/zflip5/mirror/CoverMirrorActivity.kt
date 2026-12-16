@@ -525,9 +525,7 @@ class CoverMirrorActivity : Activity() {
             remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
         }
         remote = null
-        if (bindingRequested) {
-            runCatching { Shizuku.unbindUserService(args, connection, true) }
-        }
+        runCatching { Shizuku.unbindUserService(args, connection, true) }
         bindingRequested = false
         attached = false
         shellDeathRecipient = null
