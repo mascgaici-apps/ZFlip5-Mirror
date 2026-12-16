@@ -3,7 +3,7 @@ name: Android signed build
 
 on:
   push:
-    branches: [main]
+    branches: [main, experiment/wireless-debug-recovery]
   workflow_dispatch:
 
 permissions:
