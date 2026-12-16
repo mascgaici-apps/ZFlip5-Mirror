@@ -541,6 +541,36 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
     }
 
+    override fun prepareWirelessRecovery(): String {
+        // One-time setup, invoked only while Shizuku's ADB-backed UserService is alive.
+        // Granting this to Shizuku's own manager lets its boot receiver re-enable
+        // wireless ADB and attempt to restart the server after a reboot.
+        val appGrant = runCommand(
+            "/system/bin/pm", "grant", "com.zflip5.mirror",
+            "android.permission.WRITE_SECURE_SETTINGS"
+        )
+        val shizukuGrant = runCommand(
+            "/system/bin/pm", "grant", "moe.shizuku.privileged.api",
+            "android.permission.WRITE_SECURE_SETTINGS"
+        )
+        val appCheck = runCommand(
+            "/system/bin/pm", "check-permission",
+            "android.permission.WRITE_SECURE_SETTINGS", "com.zflip5.mirror"
+        )
+        val shizukuCheck = runCommand(
+            "/system/bin/pm", "check-permission",
+            "android.permission.WRITE_SECURE_SETTINGS", "moe.shizuku.privileged.api"
+        )
+        val ok = appCheck.contains("granted") && shizukuCheck.contains("granted")
+        return buildString {
+            appendLine("app grant: ${summarize(appGrant)}")
+            appendLine("Shizuku grant: ${summarize(shizukuGrant)}")
+            appendLine("app permission: ${summarize(appCheck)}")
+            appendLine("Shizuku permission: ${summarize(shizukuCheck)}")
+            append(if (ok) "OK: 两个权限均已验证。" else "ERROR: 权限未全部授予，不能启用开机恢复。")
+        }
+    }
+
     override fun execute(command: String): String {
         if (!isAllowedCommand(command)) return "exit=126\n拒绝执行：命令不在白名单中。"
         return try {
