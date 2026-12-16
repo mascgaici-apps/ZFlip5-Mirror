@@ -50,8 +50,24 @@ class MainActivity : Activity() {
             val enabled = isAccessibilityServiceEnabled()
             val connected = MirrorTouchAccessibilityService.isConnected()
             if (enabled && !connected) {
-                status.text = "无障碍开关仍为开启，但服务进程当前未连接。Android 正在尝试恢复；如果持续不恢复，请到无障碍设置关闭再开启该服务。\n\n" +
-                    "Shizuku 状态：" + if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "Binder 已连接" else "Binder 未连接"
+                status.text = "无障碍开关已开启，但 Android 尚未连接服务实例。正在等待系统恢复……"
+                schedulePermissionRecheck()
+            } else if (connected) {
+                val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+                val permissionGranted = binderAlive && runCatching {
+                    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+                val shellAlive = remote?.let { bridge ->
+                    runCatching { bridge.asBinder().isBinderAlive && bridge.asBinder().pingBinder() }.getOrDefault(false)
+                } ?: false
+                if (binderAlive && permissionGranted && !shellAlive && !binding.get()) {
+                    status.text = "无障碍服务已连接，Shizuku 授权有效，正在恢复特权服务连接……"
+                    schedulePermissionRecheck()
+                } else if (!binderAlive) {
+                    status.text = "无障碍服务已连接，等待 Shizuku Binder 恢复……"
+                } else if (!permissionGranted) {
+                    status.text = "Shizuku 授权已失效，请返回主界面重新授权。"
+                }
             }
             mainHandler.postDelayed(this, 2500L)
         }
@@ -313,6 +329,12 @@ class MainActivity : Activity() {
             return
         }
 
+        if (!MirrorTouchAccessibilityService.isConnected()) {
+            showStatus("无障碍开关已开启，正在等待 Android 实际连接外屏触控服务……")
+            schedulePermissionRecheck()
+            return
+        }
+
         accessibilitySettingsOpened = false
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
             showStatus("外屏触控已授权。还需要启动 Shizuku 提供内屏显示控制，请启动 Shizuku 后返回本应用。")
@@ -415,8 +437,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 34
-        private const val APP_VERSION = "1.5.35-permission-lifecycle"
+        private const val USER_SERVICE_VERSION = 35
+        private const val APP_VERSION = "1.5.36-permission-watchdog"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
