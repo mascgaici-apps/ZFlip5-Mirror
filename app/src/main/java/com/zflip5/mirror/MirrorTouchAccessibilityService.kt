@@ -39,7 +39,6 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         connected = false
-        interrupted = false
         LiveTouch.cancel(this)
         if (instance === this) instance = null
         super.onDestroy()
