@@ -156,8 +156,23 @@ class MainActivity : Activity() {
                     Thread {
                         val report = runCatching { bridge.getTouchDiagnostics() }
                             .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
+                        val accessibilityEnabled = runCatching { isAccessibilityServiceEnabled() }.getOrDefault(false)
+                        val accessibilityConnected = MirrorTouchAccessibilityService.isConnected()
+                        val shizukuBinderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+                        val shizukuPermission = runCatching {
+                            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                        }.getOrDefault(false)
+                        val serviceBinderAlive = runCatching {
+                            bridge.asBinder().isBinderAlive && bridge.asBinder().pingBinder()
+                        }.getOrDefault(false)
+                        val combinedReport = report + "\\n--- 权限生命周期 ---\\n" +
+                            "无障碍系统开关：" + if (accessibilityEnabled) "已开启" else "未开启" + "\\n" +
+                            "无障碍服务实例：" + if (accessibilityConnected) "已连接" else "未连接" + "\\n" +
+                            "Shizuku Binder：" + if (shizukuBinderAlive) "存活" else "未连接" + "\\n" +
+                            "Shizuku 应用授权：" + if (shizukuPermission) "已授权" else "未授权" + "\\n" +
+                            "特权服务 Binder：" + if (serviceBinderAlive) "存活" else "已断开"
                         runOnUiThread {
-                            status.text = report
+                            status.text = combinedReport
                             text = "读取触摸诊断报告"
                         }
                     }.start()
