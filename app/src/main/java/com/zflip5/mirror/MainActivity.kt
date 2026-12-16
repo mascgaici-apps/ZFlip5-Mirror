@@ -39,8 +39,27 @@ class MainActivity : Activity() {
     private val permissionRequesting = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
+    private var shellDeathRecipient: IBinder.DeathRecipient? = null
+    private var activityResumed = false
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
+
+    private val accessibilityWatchdog = object : Runnable {
+        override fun run() {
+            if (!activityResumed || !::status.isInitialized) return
+            val enabled = isAccessibilityServiceEnabled()
+            val connected = MirrorTouchAccessibilityService.isConnected()
+            if (enabled && !connected) {
+                status.text = "无障碍开关仍为开启，但服务进程当前未连接。Android 正在尝试恢复；如果持续不恢复，请到无障碍设置关闭再开启该服务。\\n\\n" +
+                    "Shizuku 状态：" + if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "Binder 已连接" else "Binder 未连接"
+            }
+            mainHandler.postDelayed(this, 2500L)
+        }
+    }
+
+    private val permissionRecheck = Runnable {
+        if (activityResumed && !isFinishing) beginPermissionFlow()
+    }
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -55,20 +74,30 @@ class MainActivity : Activity() {
             binding.set(false)
             if (!service.isBinderAlive || !service.pingBinder()) {
                 remote = null
-                showStatus("系统显示控制通道返回了无效连接，请重新打开应用。")
+                showStatus("系统显示控制通道返回了无效连接，正在重新连接……")
+                schedulePermissionRecheck()
                 return
             }
             val bridge = IPrivilegedShell.Stub.asInterface(service)
             val uid = runCatching { bridge.getUid() }.getOrElse {
+                remote = null
                 showStatus("无法验证 Shizuku 服务身份：${it.javaClass.simpleName}: ${it.message}")
+                schedulePermissionRecheck()
                 return
             }
             if (uid != 2000 && uid != 0) {
+                remote = null
                 showStatus("Shizuku 服务身份异常（UID=$uid），已停止操作。")
                 return
             }
+            shellDeathRecipient?.let { runCatching { service.unlinkToDeath(it, 0) } }
+            val death = IBinder.DeathRecipient {
+                runOnUiThread { handleShellDisconnected("Shizuku 特权服务进程已退出，正在恢复连接……") }
+            }
+            shellDeathRecipient = death
+            runCatching { service.linkToDeath(death, 0) }
             remote = bridge
-            showStatus("权限已具备，正在把内屏画面连接到外屏……")
+            showStatus("Shizuku 授权有效，特权服务已连接；正在初始化内屏显示……")
             Thread {
                 val result = runCatching { bridge.startInnerMirror() }
                     .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
@@ -77,9 +106,15 @@ class MainActivity : Activity() {
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
-            binding.set(false)
-            remote = null
-            showStatus("显示镜像通道已断开。")
+            handleShellDisconnected("显示控制服务已断开，正在恢复连接……")
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            handleShellDisconnected("显示控制绑定已失效，正在重新绑定……")
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            handleShellDisconnected("系统返回空的显示控制绑定，稍后重试……")
         }
     }
 
@@ -89,9 +124,7 @@ class MainActivity : Activity() {
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
         runOnUiThread {
-            remote = null
-            binding.set(false)
-            showStatus("Shizuku 服务已停止。请重新启动 Shizuku。")
+            handleShellDisconnected("Shizuku 服务已停止。等待 Shizuku 恢复后自动重新连接……")
         }
     }
 
@@ -156,9 +189,18 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!::status.isInitialized || dialogShowing) return
-        // Returning from Android's Accessibility page re-checks the real system state.
-        beginPermissionFlow()
+        if (!::status.isInitialized) return
+        activityResumed = true
+        mainHandler.removeCallbacks(accessibilityWatchdog)
+        mainHandler.post(accessibilityWatchdog)
+        if (!dialogShowing) beginPermissionFlow()
+    }
+
+    override fun onPause() {
+        activityResumed = false
+        mainHandler.removeCallbacks(accessibilityWatchdog)
+        mainHandler.removeCallbacks(permissionRecheck)
+        super.onPause()
     }
 
     override fun onDestroy() {
@@ -166,9 +208,16 @@ class MainActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         mainHandler.removeCallbacksAndMessages(null)
-        if (isFinishing && (binding.get() || remote != null)) {
+        shellDeathRecipient?.let { death ->
+            remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
+        }
+        shellDeathRecipient = null
+        if (binding.get() || remote != null) {
+            // Release this Activity's client binding even on system recreation.
+            // The daemon service remains available to another active Cover Activity.
             runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
             binding.set(false)
+            remote = null
         }
         super.onDestroy()
     }
@@ -285,14 +334,37 @@ class MainActivity : Activity() {
     }
 
     private fun bindShell() {
-        if (remote != null || !binding.compareAndSet(false, true)) return
-        showStatus("权限已具备，正在连接显示镜像服务……")
+        val current = remote
+        if (current != null && runCatching { current.asBinder().isBinderAlive && current.asBinder().pingBinder() }.getOrDefault(false)) return
+        remote = null
+        if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
+            binding.set(false)
+            showStatus("等待 Shizuku Binder 恢复……")
+            return
+        }
+        if (!binding.compareAndSet(false, true)) return
+        showStatus("Shizuku 授权有效，正在连接特权显示服务……")
         try {
             Shizuku.bindUserService(userServiceArgs, connection)
         } catch (t: Throwable) {
             binding.set(false)
             showStatus("连接显示镜像服务失败：${t.javaClass.simpleName}: ${t.message}")
+            schedulePermissionRecheck()
         }
+    }
+
+    private fun handleShellDisconnected(message: String) {
+        remote = null
+        binding.set(false)
+        shellDeathRecipient = null
+        showStatus(message)
+        schedulePermissionRecheck()
+    }
+
+    private fun schedulePermissionRecheck() {
+        if (!activityResumed || isFinishing) return
+        mainHandler.removeCallbacks(permissionRecheck)
+        mainHandler.postDelayed(permissionRecheck, 1200L)
     }
 
     private fun installCrashRecorder() {
