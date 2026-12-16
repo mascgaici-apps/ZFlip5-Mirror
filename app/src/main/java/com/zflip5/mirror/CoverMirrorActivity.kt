@@ -329,7 +329,20 @@ class CoverMirrorActivity : Activity() {
 
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
-        val bridge = remote ?: return
+        val bridge = remote ?: run {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) ensureBound()
+            return
+        }
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            val binderReady = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+            val permissionReady = runCatching {
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+            }.getOrDefault(false)
+            if (!binderReady || !permissionReady) {
+                handleShellDisconnected(if (!binderReady) "Shizuku Binder 已断开，正在恢复……" else "Shizuku 授权已失效，请重新授权。")
+                return
+            }
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount >= 2) {
