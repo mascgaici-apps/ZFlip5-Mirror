@@ -309,7 +309,7 @@ class MainActivity : Activity() {
         val capabilities = network?.let { connectivity.getNetworkCapabilities(it) }
         if (capabilities?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) != true) {
             resetWirelessSwitch()
-            showStatus("请先连接曾经配对并允许无线调试的 Wi‑Fi 网络，再开启恢复。")
+            showStatus("请先连接曾经配对并允许无线调试的 Wi‑Fi 网络，再执行开启。")
             return
         }
 
