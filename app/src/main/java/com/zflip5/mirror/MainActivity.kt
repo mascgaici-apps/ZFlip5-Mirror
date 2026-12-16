@@ -359,7 +359,7 @@ class MainActivity : Activity() {
 
     private fun waitForShizukuRecovery(attempt: Int) {
         if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
-            showStatus("验证通过：无线调试已开启，Shizuku Binder 也已连接。")
+            showStatus("当前无线调试已开启，Shizuku Binder 在线；开机自动恢复仍需重启后验证。")
             return
         }
         if (attempt >= 15) {
@@ -417,8 +417,8 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_CODE = 4205
-        private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.39-stability-restore"
+        private const val USER_SERVICE_VERSION = 33
+        private const val APP_VERSION = "1.5.40-wireless-recovery-experiment"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
