@@ -41,6 +41,7 @@ class CoverMirrorActivity : Activity() {
         }
     }
     private var remote: IPrivilegedShell? = null
+    private var shellDeathRecipient: IBinder.DeathRecipient? = null
     private var bindingRequested = false
     private var surfaceReady = false
     private var surfaceWidth = 0
@@ -86,15 +87,36 @@ class CoverMirrorActivity : Activity() {
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             bindingRequested = false
-            remote = IPrivilegedShell.Stub.asInterface(service)
+            if (!service.isBinderAlive || !service.pingBinder()) {
+                handleShellDisconnected("Shizuku 返回了无效的显示服务连接，正在重试……")
+                return
+            }
+            val bridge = IPrivilegedShell.Stub.asInterface(service)
+            val uid = runCatching { bridge.getUid() }.getOrDefault(-1)
+            if (uid != 2000 && uid != 0) {
+                handleShellDisconnected("显示服务身份校验失败（UID=$uid），已拒绝使用。")
+                return
+            }
+            shellDeathRecipient?.let { runCatching { service.unlinkToDeath(it, 0) } }
+            val death = IBinder.DeathRecipient {
+                handler.post { handleShellDisconnected("Shizuku 特权服务进程已退出，正在恢复……") }
+            }
+            shellDeathRecipient = death
+            runCatching { service.linkToDeath(death, 0) }
+            remote = bridge
             scheduleAttach()
         }
+
         override fun onServiceDisconnected(name: ComponentName) {
-            remote = null
-            bindingRequested = false
-            attached = false
-            updateStatus("镜像服务断开，正在重连……")
-            scheduleAttach()
+            handleShellDisconnected("镜像服务已断开，正在重连……")
+        }
+
+        override fun onBindingDied(name: ComponentName) {
+            handleShellDisconnected("镜像服务绑定已失效，正在重新绑定……")
+        }
+
+        override fun onNullBinding(name: ComponentName) {
+            handleShellDisconnected("系统返回空的镜像服务绑定，稍后重试……")
         }
     }
 
@@ -103,8 +125,7 @@ class CoverMirrorActivity : Activity() {
         runOnUiThread {
             remote = null
             bindingRequested = false
-            attached = false
-            updateStatus("Shizuku 已停止。")
+            handleShellDisconnected("Shizuku 已停止。等待服务恢复后自动重新连接……")
         }
     }
     private val retry = Runnable { tryAttach() }
@@ -125,6 +146,7 @@ class CoverMirrorActivity : Activity() {
     override fun onResume() {
         super.onResume()
         runCatching { displayManager.registerDisplayListener(sourceDisplayListener, handler) }
+        ensureBound()
         val decor = window.peekDecorView()
         if (decor != null) decor.post { hideSystemBars() }
         scheduleAttach()
@@ -175,15 +197,20 @@ class CoverMirrorActivity : Activity() {
         persistDisplayTransform()
         Shizuku.removeBinderReceivedListener(binderReceived)
         Shizuku.removeBinderDeadListener(binderDead)
-        // Always detach on Activity destruction, including system recreation and
-        // display/task teardown. Otherwise a SurfaceControl child can outlive its host.
+        // Always detach and release this Activity's client binding, including system recreation.
         detachQuietly()
+        shellDeathRecipient?.let { death ->
+            remote?.asBinder()?.let { binder -> runCatching { binder.unlinkToDeath(death, 0) } }
+        }
+        shellDeathRecipient = null
         if (isFinishing) {
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
-            if (bindingRequested || remote != null) {
-                runCatching { Shizuku.unbindUserService(args, connection, true) }
-            }
+        }
+        if (bindingRequested || remote != null) {
+            runCatching { Shizuku.unbindUserService(args, connection, true) }
+            bindingRequested = false
+            remote = null
         }
         super.onDestroy()
     }
@@ -469,24 +496,38 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun ensureBound() {
-        if (!Shizuku.pingBinder()) {
-            updateStatus("等待 Shizuku 服务……")
+        if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
+            updateStatus("等待 Shizuku Binder 恢复……")
+            bindingRequested = false
             return
         }
-        if (remote != null || bindingRequested) return
+        val current = remote
+        if (current != null && runCatching { current.asBinder().isBinderAlive && current.asBinder().pingBinder() }.getOrDefault(false)) return
+        remote = null
+        if (bindingRequested) return
         if (runCatching { Shizuku.checkSelfPermission() }.getOrDefault(PackageManager.PERMISSION_DENIED) != PackageManager.PERMISSION_GRANTED) {
-            updateStatus("缺少 Shizuku 授权，请返回主应用完成授权。")
+            updateStatus("Shizuku 授权已失效，请返回主应用重新授权。")
             return
         }
         try {
             bindingRequested = true
             Shizuku.bindUserService(args, connection)
-            updateStatus("正在连接显示镜像服务……")
+            updateStatus("正在连接 Shizuku 特权显示服务……")
         } catch (t: Throwable) {
             bindingRequested = false
             updateStatus("连接服务失败：${t.javaClass.simpleName}: ${t.message}")
             retryAttachLater()
         }
+    }
+
+    private fun handleShellDisconnected(message: String) {
+        remote = null
+        bindingRequested = false
+        attached = false
+        shellDeathRecipient = null
+        updateStatus(message)
+        handler.removeCallbacks(retry)
+        if (!isFinishing && !isDestroyed) handler.postDelayed(retry, 900L)
     }
 
     private fun scheduleAttach() {
