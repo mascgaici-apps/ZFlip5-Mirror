@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 67
-        versionName = "1.5.27-interactive-transform"
+        versionCode = 68
+        versionName = "1.5.28-transform-memory"
     }
 
     buildFeatures {
