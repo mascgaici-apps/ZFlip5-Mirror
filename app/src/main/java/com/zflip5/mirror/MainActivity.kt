@@ -134,10 +134,10 @@ class MainActivity : Activity() {
             }
         }
         wirelessRecoverySwitch = Switch(this).apply {
-            text = "无线调试 / Shizuku 开机恢复"
-            isChecked = runCatching {
-                Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
-            }.getOrDefault(false)
+            text = "一键开启无线调试"
+            // This is an action switch, not a persistent mirror/service toggle.
+            // Always start unchecked so its state cannot be mistaken for actual ADB state.
+            isChecked = false
             setPadding(28, 16, 28, 16)
             setOnCheckedChangeListener { _, checked ->
                 handleWirelessRecoveryToggle(checked)
@@ -299,15 +299,8 @@ class MainActivity : Activity() {
 
     private fun handleWirelessRecoveryToggle(enabled: Boolean) {
         if (!enabled) {
-            val result = runCatching {
-                Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 0)
-            }.getOrDefault(false)
-            if (result) {
-                showStatus("已请求关闭无线调试。Shizuku 连接可能随之中断。")
-            } else {
-                resetWirelessSwitch()
-                showStatus("系统未接受关闭无线调试请求。")
-            }
+            // Turning this action switch off must never disable system Wireless debugging.
+            resetWirelessSwitch()
             return
         }
 
@@ -375,13 +368,18 @@ class MainActivity : Activity() {
             return
         }
 
-        if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
-            showStatus("配置已验证：ADB 和无线调试均已开启，Shizuku Binder 当前在线。重启后仍需验证开机自动恢复。")
+        resetWirelessSwitch()
+        val shizukuOnline = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        if (shizukuOnline) {
+            showStatus(
+                "无线调试相关系统设置项已写入并回读成功；Shizuku Binder 当前在线。\n" +
+                    "注意：设置项回读成功不等于系统实际连接已建立。"
+            )
         } else {
             showStatus(
-                "无线调试设置已写入并回读成功。\n" +
-                    "Shizuku 当前尚未连接；它需要由 Shizuku 管理器的开机恢复流程启动。\n" +
-                    "请保持已配对的 Wi‑Fi 网络可信，并确认 Shizuku 使用无线调试模式。"
+                "无线调试相关系统设置项已写入并回读成功。\n" +
+                    "但 Shizuku Binder 当前离线：本开关不能通过 Android 公开接口强制启动 Shizuku 服务。\n" +
+                    "请打开 Shizuku 管理器并按其提示启动服务；本开关不会伪报“Shizuku 已恢复”。"
             )
         }
     }
