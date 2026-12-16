@@ -87,4 +87,20 @@ class DisplayContentTransformTest {
         assertEquals(-t.scale, t.dtdx, 0.0001f)
         assertEquals(t.scale, t.dsdy, 0.0001f)
     }
+    @Test fun movedAndScaledImageUsesTheSameInverseTouchMapping() {
+        val t = DisplayContentTransform(2640, 1080, 748, 720, 0.42f, 120f, 90f)
+        val source = t.mapCoverPoint(120f + 1320f * 0.42f, 90f + 540f * 0.42f, false)!!
+        assertEquals(1320f, source.first, 0.01f)
+        assertEquals(540f, source.second, 0.01f)
+    }
+
+    @Test fun zoomedImageCanBeMovedAndClampedAtItsVisibleArea() {
+        val t = DisplayContentTransform(1080, 2640, 748, 720, 0.5f, -400f, -900f)
+        val source = t.mapCoverPoint(140f, 420f, true)!!
+        assertEquals(1080f, t.contentWidth, 0.01f)
+        assertEquals(1320f, t.contentHeight, 0.01f)
+        assertEquals(1080f, source.first, 0.01f)
+        assertEquals(2640f, source.second, 0.01f)
+    }
+
 }
