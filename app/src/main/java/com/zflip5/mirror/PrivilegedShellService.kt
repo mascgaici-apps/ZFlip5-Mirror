@@ -45,6 +45,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     // Match OpenCover's input path: one ordered writer, with no per-event Binder wait.
     private val touchWriteExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-touch-writer").apply { isDaemon = true } }
     private var touchGeneration = 0L
+    private var pendingMoveLine: String? = null
+    private var moveDrainScheduled = false
     @Volatile private var lastTouchResult = "尚未转发触摸"
     private val coverEventCount = AtomicLong()
     private val serverAckCount = AtomicLong()
@@ -512,32 +514,60 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime"
         val generation = touchGeneration
         return try {
-            touchWriteExecutor.execute {
-                synchronized(touchLock) {
-                    if (generation != touchGeneration) return@synchronized
-                    val activeWriter = touchWriter ?: return@synchronized
-                    try {
-                        activeWriter.write(line)
-                        activeWriter.newLine()
-                        activeWriter.flush()
-                        lastTouchResult = "事件 $kind 已异步发送到输入进程（Display 0）；目标应用执行结果未确认"
-                    } catch (t: Throwable) {
-                        lastTouchResult = "异步发送事件 $kind 失败：${t.javaClass.simpleName}: ${t.message}"
-                        stopTouchServerLocked()
+            if (kind == 'M') {
+                // If the writer falls behind the display refresh rate, keep the newest
+                // pending coordinate instead of building an unbounded MOVE backlog.
+                pendingMoveLine = line
+                if (!moveDrainScheduled) {
+                    moveDrainScheduled = true
+                    touchWriteExecutor.execute {
+                        synchronized(touchLock) {
+                            val latest = pendingMoveLine
+                            pendingMoveLine = null
+                            moveDrainScheduled = false
+                            if (latest != null) writeTouchLineLocked(latest, generation, 'M')
+                        }
                     }
                 }
+                lastTouchResult = "MOVE 已进入合并队列；保留最新坐标，手势边界事件保持原序"
+                true
+            } else {
+                // The single-thread executor guarantees any scheduled MOVE drain runs
+                // before UP/CANCEL, so the final position is never reordered past release.
+                touchWriteExecutor.execute {
+                    synchronized(touchLock) {
+                        writeTouchLineLocked(line, generation, kind)
+                    }
+                }
+                lastTouchResult = "事件 $kind 已加入有序触控队列（Display 0）"
+                true
             }
-            lastTouchResult = "事件 $kind 已加入有序触控队列（Display 0）；目标应用执行结果未确认"
-            true
         } catch (t: Throwable) {
             lastTouchResult = "触控队列不可用：${t.javaClass.simpleName}: ${t.message}"
             false
         }
     }
 
+    private fun writeTouchLineLocked(line: String, generation: Long, kind: Char) {
+        if (generation != touchGeneration) return
+        val activeWriter = touchWriter ?: return
+        if (touchProcess?.isAlive != true) return
+        try {
+            activeWriter.write(line)
+            activeWriter.newLine()
+            activeWriter.flush()
+            lastTouchResult = "事件 $kind 已发送到实时输入进程（Display 0）；目标应用执行结果以 ACK 为准"
+        } catch (t: Throwable) {
+            lastTouchResult = "异步发送事件 $kind 失败：${t.javaClass.simpleName}: ${t.message}"
+            stopTouchServerLocked()
+        }
+    }
+
     private fun stopTouchServerLocked() {
         touchGeneration++
         replayGeneration++
+        pendingMoveLine = null
+        moveDrainScheduled = false
         replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
