@@ -522,6 +522,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     moveDrainScheduled = true
                     touchWriteExecutor.execute {
                         synchronized(touchLock) {
+                            // A drain queued by an old service generation must never
+                            // consume MOVE data belonging to a newly started gesture.
+                            if (generation != touchGeneration) return@synchronized
                             val latest = pendingMoveLine
                             pendingMoveLine = null
                             moveDrainScheduled = false
