@@ -155,6 +155,11 @@ class CoverMirrorActivity : Activity() {
         touchTransform = null
         transformGestureActive = false
         suppressTouchUntilAllUp = false
+        displaySourceWidth = 0
+        displaySourceHeight = 0
+        displayHostWidth = 0
+        displayHostHeight = 0
+        touchRotation = -1
         handler.removeCallbacks(retry)
         detachQuietly()
         handler.postDelayed(retry, 260L)
@@ -243,11 +248,17 @@ class CoverMirrorActivity : Activity() {
 
     /** The render layer and this inverse map always share displayScale/displayLeft/displayTop. */
     private fun initializeDisplayTransform(bridge: IPrivilegedShell): Boolean {
-        val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return false
-        val rotation = viewport.getOrNull(0) ?: -1
-        val width = viewport.getOrNull(1) ?: 0
-        val height = viewport.getOrNull(2) ?: 0
-        if (rotation !in 0..3 || width <= 0 || height <= 0) return false
+        val state = runCatching { bridge.getMirrorTransform() }.getOrNull() ?: return false
+        if (state.size < 8) return false
+        val width = state[0].toInt()
+        val height = state[1].toInt()
+        val hostWidth = state[2].toInt()
+        val hostHeight = state[3].toInt()
+        val rotation = state[7].toInt()
+        if (width <= 0 || height <= 0 || hostWidth <= 0 || hostHeight <= 0 ||
+            hostWidth != surfaceWidth || hostHeight != surfaceHeight || rotation !in 0..3
+        ) return false
+
         touchRotation = rotation
         touchPhysicalWidth = width
         touchPhysicalHeight = height
@@ -255,28 +266,25 @@ class CoverMirrorActivity : Activity() {
         touchSourceHeight = height
         displaySourceWidth = width
         displaySourceHeight = height
-        displayHostWidth = surfaceWidth
-        displayHostHeight = surfaceHeight
+        displayHostWidth = hostWidth
+        displayHostHeight = hostHeight
         displayOrientationKey = if (width >= height) "landscape" else "portrait"
-        val fit = DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, width, height)
+        val fit = DisplayContentTransform.fitCenter(hostWidth, hostHeight, width, height)
         baseFitScale = fit.scale
         val zoomKey = "zoom_factor_$displayOrientationKey"
         val centerXKey = "center_x_$displayOrientationKey"
         val centerYKey = "center_y_$displayOrientationKey"
         zoomFactor = (if (transformPreferences.contains(zoomKey)) transformPreferences.getFloat(zoomKey, 1f) else transformPreferences.getFloat("zoom_factor", 1f)).coerceIn(0.5f, 4f)
         displayScale = baseFitScale * zoomFactor
-        // The content center is allowed to lie outside the viewport when the
-        // image is zoomed and panned. Clamping the normalized anchor to [0, 1]
-        // here would pull it toward the viewport on every restore/rotation.
         val centerXFraction = (if (transformPreferences.contains(centerXKey)) transformPreferences.getFloat(centerXKey, 0.5f) else transformPreferences.getFloat("center_x", 0.5f)).coerceIn(-4f, 5f)
         val centerYFraction = (if (transformPreferences.contains(centerYKey)) transformPreferences.getFloat(centerYKey, 0.5f) else transformPreferences.getFloat("center_y", 0.5f)).coerceIn(-4f, 5f)
-        val centerX = centerXFraction * surfaceWidth
-        val centerY = centerYFraction * surfaceHeight
+        val centerX = centerXFraction * hostWidth
+        val centerY = centerYFraction * hostHeight
         val visible = 56f
         val contentWidth = width * displayScale
         val contentHeight = height * displayScale
-        displayLeft = (centerX - contentWidth / 2f).coerceIn(visible - contentWidth, surfaceWidth - visible)
-        displayTop = (centerY - contentHeight / 2f).coerceIn(visible - contentHeight, surfaceHeight - visible)
+        displayLeft = (centerX - contentWidth / 2f).coerceIn(visible - contentWidth, hostWidth - visible)
+        displayTop = (centerY - contentHeight / 2f).coerceIn(visible - contentHeight, hostHeight - visible)
         touchTransform = null
         val restored = runCatching {
             bridge.updateMirrorTransform(displayScale, displayLeft, displayTop)
@@ -292,10 +300,12 @@ class CoverMirrorActivity : Activity() {
 
     private fun currentDisplayTransform(): DisplayContentTransform? {
         if (displaySourceWidth <= 0 || displaySourceHeight <= 0 ||
-            surfaceWidth <= 0 || surfaceHeight <= 0 || displayScale <= 0f
+            displayHostWidth <= 0 || displayHostHeight <= 0 ||
+            surfaceWidth != displayHostWidth || surfaceHeight != displayHostHeight ||
+            displayScale <= 0f
         ) return null
         return DisplayContentTransform(
-            displaySourceWidth, displaySourceHeight, surfaceWidth, surfaceHeight,
+            displaySourceWidth, displaySourceHeight, displayHostWidth, displayHostHeight,
             displayScale, displayLeft, displayTop
         )
     }
@@ -353,8 +363,11 @@ class CoverMirrorActivity : Activity() {
                 val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull()
                 val width = viewport?.getOrNull(1) ?: 0
                 val height = viewport?.getOrNull(2) ?: 0
-                if (width != displaySourceWidth || height != displaySourceHeight) {
-                    if (!initializeDisplayTransform(bridge)) return
+                val rotation = viewport?.getOrNull(0) ?: -1
+                if (width != displaySourceWidth || height != displaySourceHeight || rotation != touchRotation) {
+                    // A changed viewport invalidates both the SurfaceControl layer and its inverse map.
+                    refreshMirrorForRotation()
+                    return
                 }
             }
             touchTransform = currentDisplayTransform()
@@ -510,10 +523,15 @@ class CoverMirrorActivity : Activity() {
             val result = bridge.attachCoverSurface(surfaceView.surfaceControl, surfaceWidth, surfaceHeight)
             updateStatus(result)
             if (result.startsWith("内屏画面镜像已附加")) {
-                attached = true
-                initializeDisplayTransform(bridge)
-                retries = 0
-                statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
+                if (initializeDisplayTransform(bridge)) {
+                    attached = true
+                    retries = 0
+                    statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
+                } else {
+                    attached = false
+                    detachQuietly()
+                    retryAttachLater("镜像已创建，但显示/触控变换未能同步，正在重建。")
+                }
             } else {
                 attached = false
                 retryAttachLater()
