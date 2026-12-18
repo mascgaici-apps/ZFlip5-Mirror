@@ -244,7 +244,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 ).invoke(transaction, mirrorSurface, transform.left, transform.top)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
-                "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n镜像图层坐标：${layerWidth}×${layerHeight} 输入方向=${viewportOrientation} 图层额外旋转=0°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
+                "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
