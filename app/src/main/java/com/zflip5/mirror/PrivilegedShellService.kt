@@ -103,6 +103,29 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         )
     }
 
+    /** Detect Samsung software and both physical/logical display geometry at runtime. */
+    override fun getRuntimeProfile(): String {
+        val context = appContext
+        val display = context?.getSystemService(DisplayManager::class.java)?.getDisplay(SOURCE_DISPLAY_ID)
+        val metrics = DisplayMetrics()
+        if (display != null) runCatching { display.getRealMetrics(metrics) }
+        val viewport = getInputViewportGeometry()
+        fun property(name: String): String =
+            runCommand("/system/bin/getprop", name).substringAfter('\n', "").trim()
+        return MirrorRuntimeProfile.create(
+            model = property("ro.product.model").ifBlank { android.os.Build.MODEL },
+            androidRelease = android.os.Build.VERSION.RELEASE.orEmpty(),
+            sdkInt = android.os.Build.VERSION.SDK_INT,
+            oneUiRaw = property("ro.build.version.oneui"),
+            buildId = property("ro.build.id").ifBlank { android.os.Build.ID },
+            panelWidth = display?.mode?.physicalWidth ?: 0,
+            panelHeight = display?.mode?.physicalHeight ?: 0,
+            logicalWidth = viewport.getOrNull(1) ?: metrics.widthPixels,
+            logicalHeight = viewport.getOrNull(2) ?: metrics.heightPixels,
+            inputRotation = viewport.getOrNull(0) ?: -1
+        ).diagnosticSummary()
+    }
+
     override fun getTouchDiagnostics(): String {
         val inputDump = runCommand("/system/bin/dumpsys", "input")
         val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
@@ -117,6 +140,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine("输入服务：" + serverInfo)
             appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
+            appendLine("运行环境：" + getRuntimeProfile())
             appendLine("镜像变换参数：" + mirrorTransformInfo)
             appendLine("坐标映射参数：" + touchMappingInfo)
             appendLine("首个系统 ACK：" + firstServerAck)
