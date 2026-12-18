@@ -26,6 +26,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var mirrorSourceHeight = 0
     @Volatile private var mirrorHostWidth = 0
     @Volatile private var mirrorHostHeight = 0
+    @Volatile private var mirrorViewportOrientation = -1
+    @Volatile private var mirrorScale = 0f
+    @Volatile private var mirrorPositionX = 0f
+    @Volatile private var mirrorPositionY = 0f
     private val touchLock = Any()
     private var coverPointerActive = false
     private val touchReplayExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-input-replay").apply { isDaemon = true } }
@@ -87,6 +91,16 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val height = bottom - top
         return if (orientation in 0..3 && width > 0 && height > 0) intArrayOf(orientation, width, height)
         else intArrayOf(orientation, 0, 0)
+    }
+
+    /** [sourceWidth, sourceHeight, hostWidth, hostHeight, scale, left, top, viewportRotation]. */
+    override fun getMirrorTransform(): FloatArray = synchronized(mirrorLock) {
+        floatArrayOf(
+            mirrorSourceWidth.toFloat(), mirrorSourceHeight.toFloat(),
+            mirrorHostWidth.toFloat(), mirrorHostHeight.toFloat(),
+            mirrorScale, mirrorPositionX, mirrorPositionY,
+            mirrorViewportOrientation.toFloat()
+        )
     }
 
     override fun getTouchDiagnostics(): String {
@@ -205,30 +219,29 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 // Applying the panel rotation to this already-rotated logical layer rotates it
                 // a second time and places the image in the wrong corner. Fit the mirror root
                 // directly from the authoritative InputDispatcher logical viewport.
-                val layerWidth = logicalWidth
-                val layerHeight = logicalHeight
-                val transform = SurfaceMirrorTransform.create(
-                    layerWidth, layerHeight, logicalWidth, logicalHeight,
-                    0, hostWidth, hostHeight
+                // mirrorDisplay exposes the active logical layer-stack viewport here.
+                // Use the same transform value object as the Activity's inverse touch mapping.
+                val transform = DisplayContentTransform.fitCenter(
+                    hostWidth, hostHeight, logicalWidth, logicalHeight
                 )
                 mirrorSourceWidth = logicalWidth
                 mirrorSourceHeight = logicalHeight
                 mirrorHostWidth = hostWidth
                 mirrorHostHeight = hostHeight
-                mirrorTransformInfo = "panelMode=${bufferWidth}x${bufferHeight} layerSpace=${layerWidth}x${layerHeight} viewport=${logicalWidth}x${logicalHeight} inputOrientation=${viewportOrientation} appliedRotation=0 host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}x${"%.1f".format(java.util.Locale.US, transform.displayedHeight)} matrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] pos=(${transform.positionX},${transform.positionY})"
-                val setMatrix = transactionClass.getMethod(
+                mirrorViewportOrientation = viewportOrientation
+                mirrorScale = transform.scale
+                mirrorPositionX = transform.left
+                mirrorPositionY = transform.top
+                mirrorTransformInfo = "panelMode=${bufferWidth}x${bufferHeight} viewport=${logicalWidth}x${logicalHeight} orientation=${viewportOrientation} host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.contentWidth)}x${"%.1f".format(java.util.Locale.US, transform.contentHeight)} scale=${transform.scale} position=(${transform.left},${transform.top})"
+                transactionClass.getMethod(
                     "setMatrix", surfaceClass,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
-                )
-                setMatrix.invoke(
-                    transaction, mirrorSurface,
-                    transform.dsdx, transform.dtdx, transform.dsdy, transform.dtdy
-                )
+                ).invoke(transaction, mirrorSurface, transform.scale, 0f, 0f, transform.scale)
                 transactionClass.getMethod(
                     "setPosition", surfaceClass,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
-                ).invoke(transaction, mirrorSurface, transform.positionX, transform.positionY)
+                ).invoke(transaction, mirrorSurface, transform.left, transform.top)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
                 "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n镜像图层坐标：${layerWidth}×${layerHeight} 输入方向=${viewportOrientation} 图层额外旋转=0°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
@@ -262,6 +275,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
                 ).invoke(transaction, mirror, positionX, positionY)
                 transactionClass.getMethod("apply").invoke(transaction)
+                mirrorScale = scale
+                mirrorPositionX = positionX
+                mirrorPositionY = positionY
                 mirrorTransformInfo = "interactive scale=$scale source=${mirrorSourceWidth}x${mirrorSourceHeight} host=${mirrorHostWidth}x${mirrorHostHeight} pos=(${positionX},${positionY})"
                 true
             } catch (t: Throwable) {
@@ -521,6 +537,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         mirrorSourceHeight = 0
         mirrorHostWidth = 0
         mirrorHostHeight = 0
+        mirrorViewportOrientation = -1
+        mirrorScale = 0f
+        mirrorPositionX = 0f
+        mirrorPositionY = 0f
         if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
             val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
