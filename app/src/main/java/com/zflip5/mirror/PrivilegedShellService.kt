@@ -142,11 +142,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine("ZFlip5-Mirror 触摸诊断")
             val process = touchProcess
             val processAlive = process?.isAlive == true
-            val processPid = runCatching { process?.pid() }.getOrNull()
-            val processExit = if (process != null && !processAlive) runCatching { process.exitValue() }.getOrNull() else null
             appendLine("Shizuku PID=" + Process.myPid() + " UID=" + Process.myUid() +
-                " touchProcessAlive=" + processAlive + " touchProcessPid=" + (processPid ?: "none") +
-                " touchProcessExit=" + (processExit?.toString() ?: if (processAlive) "running" else "unknown") +
+                " touchProcessAlive=" + processAlive +
                 " touchProcessInfo=" + serverInfo)
             appendLine("输入服务：" + serverInfo)
             appendLine("外屏事件：" + coverEventCount.get() + " MOVE合并丢弃：" + moveCoalescedCount.get() +
@@ -599,10 +596,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
-        val stoppedPid = runCatching { touchProcess?.pid() }.getOrNull()
+        val hadProcess = touchProcess != null
         runCatching { touchProcess?.destroy() }
         touchProcess = null
-        serverInfo = stoppedPid?.let { "输入进程已停止 pid=$it" } ?: "输入进程未运行"
+        serverInfo = if (hadProcess) "输入进程已停止" else "输入进程未运行"
         coverPointerActive = false
     }
 
