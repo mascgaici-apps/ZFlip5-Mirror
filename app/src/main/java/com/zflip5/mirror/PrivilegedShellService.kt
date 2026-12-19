@@ -584,7 +584,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             activeWriter.write(line)
             activeWriter.newLine()
             activeWriter.flush()
-            lastTouchResult = "事件 $kind 已发送到实时输入进程（Display 0）；目标应用执行结果以 ACK 为准"
+            lastTouchResult = "事件 $kind 已写入实时输入进程（Display 0）；等待带序号的系统 ACK"
         } catch (t: Throwable) {
             lastTouchResult = "异步发送事件 $kind 失败：${t.javaClass.simpleName}: ${t.message}"
             stopTouchServerLocked()
@@ -599,8 +599,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
+        val stoppedPid = runCatching { touchProcess?.pid() }.getOrNull()
         runCatching { touchProcess?.destroy() }
         touchProcess = null
+        serverInfo = stoppedPid?.let { "输入进程已停止 pid=$it" } ?: "输入进程未运行"
         coverPointerActive = false
     }
 
