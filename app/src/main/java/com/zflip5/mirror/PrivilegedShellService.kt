@@ -49,6 +49,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var moveDrainScheduled = false
     // One UI 8.5+ uses a lossless ordered MOVE stream; One UI 7.0 keeps legacy coalescing.
     @Volatile private var losslessTouchStream = false
+    @Volatile private var selectedTouchPolicy = "UNINITIALIZED"
     @Volatile private var lastTouchResult = "尚未转发触摸"
     private val coverEventCount = AtomicLong()
     private val serverAckCount = AtomicLong()
@@ -148,7 +149,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 " touchProcessAlive=" + processAlive +
                 " touchProcessInfo=" + serverInfo)
             appendLine("输入服务：" + serverInfo)
-            appendLine("触控策略：" + if (losslessTouchStream) "ONE_UI_8_5_LOSSLESS" else "LEGACY_COALESCED")
+            appendLine("触控策略：selected=" + selectedTouchPolicy + " active=" + (if (losslessTouchStream) "ONE_UI_8_5_LOSSLESS" else "LEGACY_COALESCED") + " processAlive=" + processAlive)
             appendLine("外屏事件：" + coverEventCount.get() + " MOVE合并丢弃：" + moveCoalescedCount.get() +
                 " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
@@ -219,7 +220,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 ?: return@synchronized "错误：系统 DisplayManager 不可用。"
             val sourceDisplay = displayManager.getDisplay(SOURCE_DISPLAY_ID)
                 ?: return@synchronized "错误：找不到内屏逻辑显示器 Display 0。"
-            stopSurfaceMirrorLocked()
+            // Replacing the mirror Surface must not tear down the independent input process.
+            removeMirrorSurfaceLocked()
             try {
                 val surfaceClass = SurfaceControl::class.java
                 val mirrorSurface = surfaceClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
@@ -280,6 +282,11 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 ).invoke(transaction, mirrorSurface, transform.left, transform.top)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
+                val inputReady = synchronized(touchLock) { ensureTouchServerLocked() }
+                if (!inputReady) {
+                    removeMirrorSurfaceLocked()
+                    return@synchronized "镜像层已创建，但触摸输入进程启动失败：" + lastTouchResult
+                }
                 "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
@@ -443,6 +450,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val quotedApk = "'" + apk.replace("'", "'\\''") + "'"
             val profile = getRuntimeProfile()
             losslessTouchStream = profile.contains("profile=ONE_UI_8_5_PLUS")
+            selectedTouchPolicy = if (losslessTouchStream) "ONE_UI_8_5_LOSSLESS" else "LEGACY_COALESCED"
             val policyArg = if (losslessTouchStream) "strict" else "legacy"
             val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0 $policyArg"
             val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(false).start()
@@ -621,6 +629,11 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun stopSurfaceMirrorLocked() {
         synchronized(touchLock) { stopTouchServerLocked() }
+        removeMirrorSurfaceLocked()
+    }
+
+    /** Remove only the SurfaceControl layer; input lifetime is managed separately. */
+    private fun removeMirrorSurfaceLocked() {
         // Clear ownership before invoking hidden SurfaceControl APIs so a failed
         // remove cannot leave this service believing an obsolete layer is active.
         val mirror = activeMirrorSurface
