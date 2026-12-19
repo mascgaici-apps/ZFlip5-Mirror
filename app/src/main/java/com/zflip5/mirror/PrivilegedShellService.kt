@@ -51,6 +51,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private val coverEventCount = AtomicLong()
     private val serverAckCount = AtomicLong()
     private val serverRejectCount = AtomicLong()
+    private val moveCoalescedCount = AtomicLong()
+    private val touchEventSequence = AtomicLong()
     @Volatile private var serverInfo = "输入进程信息尚未返回"
     @Volatile private var lastCoverEvent = "尚无外屏触摸事件"
     @Volatile private var lastServerAck = "尚无输入 ACK"
@@ -138,9 +140,17 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
         return buildString {
             appendLine("ZFlip5-Mirror 触摸诊断")
-            appendLine("Shizuku PID=" + Process.myPid() + " UID=" + Process.myUid() + " touchProcessAlive=" + (touchProcess?.isAlive == true) + " touchProcessInfo=" + serverInfo)
+            val process = touchProcess
+            val processAlive = process?.isAlive == true
+            val processPid = runCatching { process?.pid() }.getOrNull()
+            val processExit = if (process != null && !processAlive) runCatching { process.exitValue() }.getOrNull() else null
+            appendLine("Shizuku PID=" + Process.myPid() + " UID=" + Process.myUid() +
+                " touchProcessAlive=" + processAlive + " touchProcessPid=" + (processPid ?: "none") +
+                " touchProcessExit=" + (processExit?.toString() ?: if (processAlive) "running" else "unknown") +
+                " touchProcessInfo=" + serverInfo)
             appendLine("输入服务：" + serverInfo)
-            appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
+            appendLine("外屏事件：" + coverEventCount.get() + " MOVE合并丢弃：" + moveCoalescedCount.get() +
+                " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
             appendLine("运行环境：" + getRuntimeProfile())
             appendLine("镜像变换参数：" + mirrorTransformInfo)
@@ -447,21 +457,34 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             }
             touchProcess = process
             touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
+            serverInfo = "输入进程已启动，等待 INFO"
+            firstServerAck = "当前输入进程尚无首个 ACK"
+            lastServerAck = "当前输入进程尚无 ACK"
+            serverAckCount.set(0)
+            serverRejectCount.set(0)
+            moveCoalescedCount.set(0)
+            val readerGeneration = touchGeneration
             Thread {
                 try {
                     reader.useLines { lines ->
                         lines.forEach { line ->
-                            val fields = line.split('|', limit = 3)
-                            if (fields.size == 3 && fields[0] == "ACK") {
-                                if (fields[1] == "1") serverAckCount.incrementAndGet() else serverRejectCount.incrementAndGet()
-                                lastServerAck = line
-                                if (firstServerAck == "尚无首个输入 ACK") firstServerAck = line
-                                lastTouchResult = if (fields[1] == "1") "系统输入注入成功：" + fields[2] else "系统输入注入失败：" + fields[2]
-                            } else if (line.startsWith("INFO|")) {
-                                serverInfo = line.removePrefix("INFO|")
-                            } else {
-                                Log.d("ZFlip5MirrorInput", line)
-                                if (line.startsWith("ERR|")) lastServerAck = line
+                            synchronized(touchLock) {
+                                // Ignore output from a process that belongs to an older server generation.
+                                if (readerGeneration != touchGeneration) return@synchronized
+                                val fields = line.split('|', limit = 3)
+                                if (fields.size == 3 && fields[0] == "ACK") {
+                                    if (fields[1] == "1") serverAckCount.incrementAndGet() else serverRejectCount.incrementAndGet()
+                                    lastServerAck = line
+                                    if (firstServerAck == "当前输入进程尚无首个 ACK") firstServerAck = line
+                                    lastTouchResult = if (fields[1] == "1")
+                                        "输入注入 ACK 成功（仅表示系统注入通道接受/完成，不代表目标应用已执行点击）：" + fields[2]
+                                    else "输入注入 ACK 失败：" + fields[2]
+                                } else if (line.startsWith("INFO|")) {
+                                    serverInfo = line.removePrefix("INFO|")
+                                } else {
+                                    Log.d("ZFlip5MirrorInput", line)
+                                    if (line.startsWith("ERR|")) lastServerAck = line
+                                }
                             }
                         }
                     }
@@ -491,13 +514,14 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         if (kind == 'D' && !ensureTouchServerLocked()) return@synchronized false
         if (kind == 'D') activeGestureMode = if (diagnosticModeArmed) 2 else 0
         coverEventCount.incrementAndGet()
+        val sequence = touchEventSequence.incrementAndGet()
         touchMappingInfo = "viewportOrientation=" + rotation + " viewport=" + physicalWidth + "x" + physicalHeight + " touchTarget=" + logicalWidth + "x" + logicalHeight
-        lastCoverEvent = "kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
+        lastCoverEvent = "seq=" + sequence + " kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
         if (touchWriter == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
             return@synchronized false
         }
-        val queued = writeTouchLocked(kind, x, y, downTime, eventTime)
+        val queued = writeTouchLocked(kind, x, y, downTime, eventTime, sequence)
         if (kind == 'U' || kind == 'C') {
             if (activeGestureMode == 2) diagnosticModeArmed = false
             activeGestureMode = 0
@@ -505,18 +529,19 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         queued
     }
 
-    private fun writeTouchLocked(kind: Char, x: Float, y: Float, downTime: Long, eventTime: Long): Boolean {
+    private fun writeTouchLocked(kind: Char, x: Float, y: Float, downTime: Long, eventTime: Long, sequence: Long): Boolean {
         val writer = touchWriter
         if (writer == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时输入进程未运行，事件 $kind 未发送"
             return false
         }
-        val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime"
+        val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime $sequence"
         val generation = touchGeneration
         return try {
             if (kind == 'M') {
                 // If the writer falls behind the display refresh rate, keep the newest
                 // pending coordinate instead of building an unbounded MOVE backlog.
+                if (pendingMoveLine != null) moveCoalescedCount.incrementAndGet()
                 pendingMoveLine = line
                 if (!moveDrainScheduled) {
                     moveDrainScheduled = true
