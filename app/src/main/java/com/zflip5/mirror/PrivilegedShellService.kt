@@ -47,6 +47,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private var touchGeneration = 0L
     private var pendingMoveLine: String? = null
     private var moveDrainScheduled = false
+    // One UI 8.5+ uses a lossless ordered MOVE stream; One UI 7.0 keeps legacy coalescing.
+    @Volatile private var losslessTouchStream = false
     @Volatile private var lastTouchResult = "尚未转发触摸"
     private val coverEventCount = AtomicLong()
     private val serverAckCount = AtomicLong()
@@ -146,6 +148,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 " touchProcessAlive=" + processAlive +
                 " touchProcessInfo=" + serverInfo)
             appendLine("输入服务：" + serverInfo)
+            appendLine("触控策略：" + if (losslessTouchStream) "ONE_UI_8_5_LOSSLESS" else "LEGACY_COALESCED")
             appendLine("外屏事件：" + coverEventCount.get() + " MOVE合并丢弃：" + moveCoalescedCount.get() +
                 " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
@@ -438,7 +441,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
         return try {
             val quotedApk = "'" + apk.replace("'", "'\\''") + "'"
-            val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0"
+            val profile = getRuntimeProfile()
+            losslessTouchStream = profile.contains("profile=ONE_UI_8_5_PLUS")
+            val policyArg = if (losslessTouchStream) "strict" else "legacy"
+            val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0 $policyArg"
             val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(false).start()
             val reader = process.inputStream.bufferedReader()
             Thread {
@@ -487,7 +493,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     }
                 } catch (_: Throwable) { }
             }.apply { isDaemon = true; name = "mirror-touch-output"; start() }
-            lastTouchResult = "实时 MotionEvent 注入进程已就绪；事件将异步送入 Display 0"
+            lastTouchResult = if (losslessTouchStream)
+                "One UI 8.5+ 无损有序触控通道已就绪（保留全部 MOVE；Display 0）"
+            else "实时 MotionEvent 注入进程已就绪；事件将异步送入 Display 0（旧版 MOVE 合并策略）"
             true
         } catch (t: Throwable) {
             lastTouchResult = "实时输入进程异常：${t.javaClass.simpleName}: ${t.message}"
@@ -535,7 +543,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime $sequence"
         val generation = touchGeneration
         return try {
-            if (kind == 'M') {
+            if (kind == 'M' && !losslessTouchStream) {
+                // One UI 7.0 retains the previously shipped MOVE coalescing behavior.
+                // One UI 8.5+ queues every MOVE below to preserve gesture timing/velocity.
                 // If the writer falls behind the display refresh rate, keep the newest
                 // pending coordinate instead of building an unbounded MOVE backlog.
                 if (pendingMoveLine != null) moveCoalescedCount.incrementAndGet()
@@ -593,6 +603,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         replayGeneration++
         pendingMoveLine = null
         moveDrainScheduled = false
+        losslessTouchStream = false
         replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
