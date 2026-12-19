@@ -22,9 +22,11 @@ object TouchServer {
         val inject = inputManager.javaClass.getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
         val setDisplayId = MotionEvent::class.java.getMethod("setDisplayId", Int::class.javaPrimitiveType)
         val displayId = args.firstOrNull()?.toIntOrNull() ?: 0
+        val strictGesturePolicy = args.getOrNull(1) == "strict"
+        val gestureState = if (strictGesturePolicy) TouchGestureState() else null
         var downTime = 0L
         println("ready")
-        println("INFO|pid=" + Process.myPid() + " uid=" + Process.myUid() + " display=" + displayId + " manager=" + inputManager.javaClass.name + " inject=" + inject.name)
+        println("INFO|pid=" + Process.myPid() + " uid=" + Process.myUid() + " display=" + displayId + " manager=" + inputManager.javaClass.name + " inject=" + inject.name + " touchPolicy=" + if (strictGesturePolicy) "oneui85_lossless" else "legacy")
         System.out.flush()
         val input = System.`in`.bufferedReader()
         while (true) {
@@ -53,13 +55,21 @@ object TouchServer {
                 'C' -> MotionEvent.ACTION_CANCEL
                 else -> continue
             }
-            // Keep the original cover MotionEvent clock so queued MOVE events retain
-            // their real intervals and Android can calculate fling velocity correctly.
+            // One UI 8.5+ validates gesture boundaries and keeps event time monotonic.
+            // One UI 7.0 remains on the exact legacy timestamp path.
             val now = SystemClock.uptimeMillis()
-            if (action == MotionEvent.ACTION_DOWN) {
+            val normalized = gestureState?.accept(kind!!, sourceDownTime ?: 0L, sourceEventTime ?: 0L, now)
+            if (strictGesturePolicy && normalized == null) {
+                println("ACK|0|seq=" + sequence + " mode=" + mode + " action=" + action + " display=" + displayId + " error=" + gestureState?.rejectionReason)
+                System.out.flush()
+                continue
+            }
+            if (normalized != null) {
+                downTime = normalized.downTime
+            } else if (action == MotionEvent.ACTION_DOWN) {
                 downTime = sourceDownTime?.takeIf { it > 0L } ?: now
             }
-            val eventTime = sourceEventTime?.takeIf { it >= downTime } ?: now
+            val eventTime = normalized?.eventTime ?: (sourceEventTime?.takeIf { it >= downTime } ?: now)
             val properties = arrayOf(MotionEvent.PointerProperties().apply { id = pointerId; toolType = MotionEvent.TOOL_TYPE_FINGER })
             val coordinates = arrayOf(MotionEvent.PointerCoords().apply {
                 this.x = x; this.y = y
@@ -72,7 +82,7 @@ object TouchServer {
                 setDisplayId.invoke(event, displayId)
                 val accepted = inject.invoke(inputManager, event, mode) as? Boolean ?: false
                 val elapsed = SystemClock.elapsedRealtime() - started
-                println("ACK|" + (if (accepted) 1 else 0) + "|seq=" + sequence + " mode=" + mode + " action=" + action + " display=" + displayId + " x=" + x + " y=" + y + " elapsedMs=" + elapsed)
+                println("ACK|" + (if (accepted) 1 else 0) + "|seq=" + sequence + " kind=" + kind + " mode=" + mode + " action=" + action + " display=" + displayId + " x=" + x + " y=" + y + " downTime=" + downTime + " eventTime=" + eventTime + " elapsedMs=" + elapsed)
                 System.out.flush()
                 if (!accepted) Log.e(TAG, "Injection returned false mode=" + mode + " action=" + action + " display=" + displayId)
                 else Log.i(TAG, "Input event finished mode=" + mode + " action=" + action + " display=" + displayId + " elapsedMs=" + elapsed)
