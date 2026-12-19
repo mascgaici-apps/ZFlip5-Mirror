@@ -30,7 +30,7 @@ object TouchServer {
         while (true) {
             val line = input.readLine() ?: break
             val parts = line.trim().split(' ')
-            if (parts.size !in 3..6) { println("ERR|malformed|" + line); System.out.flush(); continue }
+            if (parts.size !in 3..7) { println("ERR|malformed|" + line); System.out.flush(); continue }
             val kind = parts[0].singleOrNull()
             val finger = parts[2].split(':')
             if (kind !in listOf('D', 'M', 'U', 'C') || finger.size != 3) {
@@ -42,6 +42,7 @@ object TouchServer {
             val mode = parts.getOrNull(3)?.toIntOrNull()?.coerceIn(0, 2) ?: 0
             val sourceDownTime = parts.getOrNull(4)?.toLongOrNull()
             val sourceEventTime = parts.getOrNull(5)?.toLongOrNull()
+            val sequence = parts.getOrNull(6)?.toLongOrNull() ?: -1L
             if (pointerId == null || x == null || y == null || !x.isFinite() || !y.isFinite()) {
                 println("ERR|invalid_coordinates|" + line); System.out.flush(); continue
             }
@@ -71,14 +72,14 @@ object TouchServer {
                 setDisplayId.invoke(event, displayId)
                 val accepted = inject.invoke(inputManager, event, mode) as? Boolean ?: false
                 val elapsed = SystemClock.elapsedRealtime() - started
-                println("ACK|" + (if (accepted) 1 else 0) + "|mode=" + mode + " action=" + action + " display=" + displayId + " x=" + x + " y=" + y + " elapsedMs=" + elapsed)
+                println("ACK|" + (if (accepted) 1 else 0) + "|seq=" + sequence + " mode=" + mode + " action=" + action + " display=" + displayId + " x=" + x + " y=" + y + " elapsedMs=" + elapsed)
                 System.out.flush()
                 if (!accepted) Log.e(TAG, "Injection returned false mode=" + mode + " action=" + action + " display=" + displayId)
                 else Log.i(TAG, "Input event finished mode=" + mode + " action=" + action + " display=" + displayId + " elapsedMs=" + elapsed)
             } catch (t: Throwable) {
                 val cause = t.cause ?: t
                 val detail = cause.javaClass.simpleName + ":" + (cause.message ?: "no_message")
-                println("ACK|0|mode=" + mode + " action=" + action + " display=" + displayId + " error=" + detail)
+                println("ACK|0|seq=" + sequence + " mode=" + mode + " action=" + action + " display=" + displayId + " error=" + detail)
                 System.out.flush()
                 Log.e(TAG, "MotionEvent injection failed: " + detail, cause)
             } finally { event.recycle() }
