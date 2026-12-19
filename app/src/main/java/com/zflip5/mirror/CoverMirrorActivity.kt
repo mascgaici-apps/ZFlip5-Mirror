@@ -37,7 +37,9 @@ class CoverMirrorActivity : Activity() {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == android.view.Display.DEFAULT_DISPLAY || displayId == COVER_DISPLAY_ID.toInt()) refreshMirrorForRotation()
+            // SurfaceControl matrix/position updates can also produce display callbacks.
+            // Only verify the source viewport; never rebuild merely because a callback fired.
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) scheduleGeometryCheck()
         }
     }
     private var remote: IPrivilegedShell? = null
@@ -80,7 +82,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(32)
+            .version(34)
     }
 
     private val connection = object : ServiceConnection {
@@ -108,6 +110,7 @@ class CoverMirrorActivity : Activity() {
         }
     }
     private val retry = Runnable { tryAttach() }
+    private val geometryCheck = Runnable { verifySourceGeometry() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,19 +145,42 @@ class CoverMirrorActivity : Activity() {
         refreshMirrorForRotation()
     }
 
-    /** Rebuild the mirrored layer when the inner display changes orientation or geometry. */
-    private fun refreshMirrorForRotation() {
+    /** Debounce callbacks and rebuild only when InputDispatcher geometry really changed. */
+    private fun refreshMirrorForRotation() = scheduleGeometryCheck()
+
+    private fun scheduleGeometryCheck() {
         if (isFinishing || isDestroyed) return
+        handler.removeCallbacks(geometryCheck)
+        handler.postDelayed(geometryCheck, 180L)
+    }
+
+    private fun verifySourceGeometry() {
+        if (!attached || isFinishing || isDestroyed) return
+        // Do not tear down the image in the middle of a pinch/drag. Recheck after it ends.
+        if (transformGestureActive || touchActive) {
+            handler.postDelayed(geometryCheck, 220L)
+            return
+        }
+        val bridge = remote ?: return
+        val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return
+        val width = viewport.getOrNull(1) ?: 0
+        val height = viewport.getOrNull(2) ?: 0
+        val rotation = viewport.getOrNull(0) ?: -1
+        if (width <= 0 || height <= 0 || rotation !in 0..3) return
+        if (width == displaySourceWidth && height == displaySourceHeight && rotation == touchRotation) return
+
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
-        // Tear down the previous mirror root before the host Surface is reused.
-        // Rotation/display callbacks can arrive more than once for one transition;
-        // every rebuild must start from a clean, single-layer state.
         attached = false
         touchActive = false
         touchTransform = null
         transformGestureActive = false
         suppressTouchUntilAllUp = false
+        displaySourceWidth = 0
+        displaySourceHeight = 0
+        displayHostWidth = 0
+        displayHostHeight = 0
+        touchRotation = -1
         handler.removeCallbacks(retry)
         detachQuietly()
         handler.postDelayed(retry, 260L)
@@ -171,6 +197,7 @@ class CoverMirrorActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retry)
+        handler.removeCallbacks(geometryCheck)
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
         Shizuku.removeBinderReceivedListener(binderReceived)
@@ -215,23 +242,26 @@ class CoverMirrorActivity : Activity() {
                 scheduleAttach()
             }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                if (surfaceWidth > 0 && surfaceHeight > 0 && (surfaceWidth != width || surfaceHeight != height)) {
+                val geometryChanged = surfaceWidth > 0 && surfaceHeight > 0 &&
+                    (surfaceWidth != width || surfaceHeight != height)
+                if (geometryChanged) {
                     handler.removeCallbacks(persistTransform)
                     persistDisplayTransform()
+                    attached = false
+                    touchActive = false
+                    touchTransform = null
+                    displaySourceWidth = 0
+                    displaySourceHeight = 0
+                    displayHostWidth = 0
+                    displayHostHeight = 0
+                    touchRotation = -1
+                    // Only a real host-size change invalidates the attached mirror.
+                    detachQuietly()
                 }
-                val geometryChanged = surfaceWidth != 0 && surfaceHeight != 0 &&
-                    (surfaceWidth != width || surfaceHeight != height)
                 surfaceWidth = width
                 surfaceHeight = height
                 surfaceReady = true
-                if (geometryChanged) {
-                    attached = false
-                    // A resized host Surface must not retain a mirror root from its old geometry.
-                    detachQuietly()
-                } else {
-                    attached = false
-                }
-                scheduleAttach()
+                if (!attached) scheduleAttach()
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceReady = false
@@ -243,11 +273,17 @@ class CoverMirrorActivity : Activity() {
 
     /** The render layer and this inverse map always share displayScale/displayLeft/displayTop. */
     private fun initializeDisplayTransform(bridge: IPrivilegedShell): Boolean {
-        val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return false
-        val rotation = viewport.getOrNull(0) ?: -1
-        val width = viewport.getOrNull(1) ?: 0
-        val height = viewport.getOrNull(2) ?: 0
-        if (rotation !in 0..3 || width <= 0 || height <= 0) return false
+        val state = runCatching { bridge.getMirrorTransform() }.getOrNull() ?: return false
+        if (state.size < 8) return false
+        val width = state[0].toInt()
+        val height = state[1].toInt()
+        val hostWidth = state[2].toInt()
+        val hostHeight = state[3].toInt()
+        val rotation = state[7].toInt()
+        if (width <= 0 || height <= 0 || hostWidth <= 0 || hostHeight <= 0 ||
+            hostWidth != surfaceWidth || hostHeight != surfaceHeight || rotation !in 0..3
+        ) return false
+
         touchRotation = rotation
         touchPhysicalWidth = width
         touchPhysicalHeight = height
@@ -255,28 +291,25 @@ class CoverMirrorActivity : Activity() {
         touchSourceHeight = height
         displaySourceWidth = width
         displaySourceHeight = height
-        displayHostWidth = surfaceWidth
-        displayHostHeight = surfaceHeight
+        displayHostWidth = hostWidth
+        displayHostHeight = hostHeight
         displayOrientationKey = if (width >= height) "landscape" else "portrait"
-        val fit = DisplayContentTransform.fitCenter(surfaceWidth, surfaceHeight, width, height)
+        val fit = DisplayContentTransform.fitCenter(hostWidth, hostHeight, width, height)
         baseFitScale = fit.scale
         val zoomKey = "zoom_factor_$displayOrientationKey"
         val centerXKey = "center_x_$displayOrientationKey"
         val centerYKey = "center_y_$displayOrientationKey"
         zoomFactor = (if (transformPreferences.contains(zoomKey)) transformPreferences.getFloat(zoomKey, 1f) else transformPreferences.getFloat("zoom_factor", 1f)).coerceIn(0.5f, 4f)
         displayScale = baseFitScale * zoomFactor
-        // The content center is allowed to lie outside the viewport when the
-        // image is zoomed and panned. Clamping the normalized anchor to [0, 1]
-        // here would pull it toward the viewport on every restore/rotation.
         val centerXFraction = (if (transformPreferences.contains(centerXKey)) transformPreferences.getFloat(centerXKey, 0.5f) else transformPreferences.getFloat("center_x", 0.5f)).coerceIn(-4f, 5f)
         val centerYFraction = (if (transformPreferences.contains(centerYKey)) transformPreferences.getFloat(centerYKey, 0.5f) else transformPreferences.getFloat("center_y", 0.5f)).coerceIn(-4f, 5f)
-        val centerX = centerXFraction * surfaceWidth
-        val centerY = centerYFraction * surfaceHeight
+        val centerX = centerXFraction * hostWidth
+        val centerY = centerYFraction * hostHeight
         val visible = 56f
         val contentWidth = width * displayScale
         val contentHeight = height * displayScale
-        displayLeft = (centerX - contentWidth / 2f).coerceIn(visible - contentWidth, surfaceWidth - visible)
-        displayTop = (centerY - contentHeight / 2f).coerceIn(visible - contentHeight, surfaceHeight - visible)
+        displayLeft = (centerX - contentWidth / 2f).coerceIn(visible - contentWidth, hostWidth - visible)
+        displayTop = (centerY - contentHeight / 2f).coerceIn(visible - contentHeight, hostHeight - visible)
         touchTransform = null
         val restored = runCatching {
             bridge.updateMirrorTransform(displayScale, displayLeft, displayTop)
@@ -292,10 +325,12 @@ class CoverMirrorActivity : Activity() {
 
     private fun currentDisplayTransform(): DisplayContentTransform? {
         if (displaySourceWidth <= 0 || displaySourceHeight <= 0 ||
-            surfaceWidth <= 0 || surfaceHeight <= 0 || displayScale <= 0f
+            displayHostWidth <= 0 || displayHostHeight <= 0 ||
+            surfaceWidth != displayHostWidth || surfaceHeight != displayHostHeight ||
+            displayScale <= 0f
         ) return null
         return DisplayContentTransform(
-            displaySourceWidth, displaySourceHeight, surfaceWidth, surfaceHeight,
+            displaySourceWidth, displaySourceHeight, displayHostWidth, displayHostHeight,
             displayScale, displayLeft, displayTop
         )
     }
@@ -353,8 +388,11 @@ class CoverMirrorActivity : Activity() {
                 val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull()
                 val width = viewport?.getOrNull(1) ?: 0
                 val height = viewport?.getOrNull(2) ?: 0
-                if (width != displaySourceWidth || height != displaySourceHeight) {
-                    if (!initializeDisplayTransform(bridge)) return
+                val rotation = viewport?.getOrNull(0) ?: -1
+                if (width != displaySourceWidth || height != displaySourceHeight || rotation != touchRotation) {
+                    // A changed viewport invalidates both the SurfaceControl layer and its inverse map.
+                    refreshMirrorForRotation()
+                    return
                 }
             }
             touchTransform = currentDisplayTransform()
@@ -491,7 +529,7 @@ class CoverMirrorActivity : Activity() {
 
     private fun scheduleAttach() {
         handler.removeCallbacks(retry)
-        handler.post(retry)
+        if (!attached) handler.post(retry)
     }
 
     private fun tryAttach() {
@@ -510,10 +548,15 @@ class CoverMirrorActivity : Activity() {
             val result = bridge.attachCoverSurface(surfaceView.surfaceControl, surfaceWidth, surfaceHeight)
             updateStatus(result)
             if (result.startsWith("内屏画面镜像已附加")) {
-                attached = true
-                initializeDisplayTransform(bridge)
-                retries = 0
-                statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
+                if (initializeDisplayTransform(bridge)) {
+                    attached = true
+                    retries = 0
+                    statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
+                } else {
+                    attached = false
+                    detachQuietly()
+                    retryAttachLater("镜像已创建，但显示/触控变换未能同步，正在重建。")
+                }
             } else {
                 attached = false
                 retryAttachLater()

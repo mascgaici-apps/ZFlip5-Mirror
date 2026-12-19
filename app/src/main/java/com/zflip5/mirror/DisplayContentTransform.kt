@@ -28,6 +28,12 @@ data class DisplayContentTransform(
             localY.coerceIn(0f, (sourceHeight - 1).toFloat())
     }
 
+    /** Forward mapping used by render diagnostics and round-trip geometry tests. */
+    fun mapSourcePoint(x: Float, y: Float): Pair<Float, Float>? {
+        if (!x.isFinite() || !y.isFinite() || scale <= 0f) return null
+        return (left + x * scale) to (top + y * scale)
+    }
+
     companion object {
         fun fitCenter(hostWidth: Int, hostHeight: Int, sourceWidth: Int, sourceHeight: Int): DisplayContentTransform {
             require(hostWidth > 0 && hostHeight > 0 && sourceWidth > 0 && sourceHeight > 0)
