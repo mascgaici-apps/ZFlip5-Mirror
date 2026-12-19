@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 83
-        versionName = "1.5.43-oneui85-lossless-touch"
+        versionCode = 84
+        versionName = "1.5.44-touch-lifecycle-fix"
     }
 
     buildFeatures {
