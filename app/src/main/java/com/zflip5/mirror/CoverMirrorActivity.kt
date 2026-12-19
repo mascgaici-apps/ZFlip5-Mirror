@@ -37,7 +37,9 @@ class CoverMirrorActivity : Activity() {
         override fun onDisplayAdded(displayId: Int) = Unit
         override fun onDisplayRemoved(displayId: Int) = Unit
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == android.view.Display.DEFAULT_DISPLAY || displayId == COVER_DISPLAY_ID.toInt()) refreshMirrorForRotation()
+            // SurfaceControl matrix/position updates can also produce display callbacks.
+            // Only verify the source viewport; never rebuild merely because a callback fired.
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) scheduleGeometryCheck()
         }
     }
     private var remote: IPrivilegedShell? = null
@@ -108,6 +110,7 @@ class CoverMirrorActivity : Activity() {
         }
     }
     private val retry = Runnable { tryAttach() }
+    private val geometryCheck = Runnable { verifySourceGeometry() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -142,14 +145,32 @@ class CoverMirrorActivity : Activity() {
         refreshMirrorForRotation()
     }
 
-    /** Rebuild the mirrored layer when the inner display changes orientation or geometry. */
-    private fun refreshMirrorForRotation() {
+    /** Debounce callbacks and rebuild only when InputDispatcher geometry really changed. */
+    private fun refreshMirrorForRotation() = scheduleGeometryCheck()
+
+    private fun scheduleGeometryCheck() {
         if (isFinishing || isDestroyed) return
+        handler.removeCallbacks(geometryCheck)
+        handler.postDelayed(geometryCheck, 180L)
+    }
+
+    private fun verifySourceGeometry() {
+        if (!attached || isFinishing || isDestroyed) return
+        // Do not tear down the image in the middle of a pinch/drag. Recheck after it ends.
+        if (transformGestureActive || touchActive) {
+            handler.postDelayed(geometryCheck, 220L)
+            return
+        }
+        val bridge = remote ?: return
+        val viewport = runCatching { bridge.getInputViewportGeometry() }.getOrNull() ?: return
+        val width = viewport.getOrNull(1) ?: 0
+        val height = viewport.getOrNull(2) ?: 0
+        val rotation = viewport.getOrNull(0) ?: -1
+        if (width <= 0 || height <= 0 || rotation !in 0..3) return
+        if (width == displaySourceWidth && height == displaySourceHeight && rotation == touchRotation) return
+
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
-        // Tear down the previous mirror root before the host Surface is reused.
-        // Rotation/display callbacks can arrive more than once for one transition;
-        // every rebuild must start from a clean, single-layer state.
         attached = false
         touchActive = false
         touchTransform = null
@@ -176,6 +197,7 @@ class CoverMirrorActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retry)
+        handler.removeCallbacks(geometryCheck)
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
         Shizuku.removeBinderReceivedListener(binderReceived)
@@ -220,23 +242,26 @@ class CoverMirrorActivity : Activity() {
                 scheduleAttach()
             }
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                if (surfaceWidth > 0 && surfaceHeight > 0 && (surfaceWidth != width || surfaceHeight != height)) {
+                val geometryChanged = surfaceWidth > 0 && surfaceHeight > 0 &&
+                    (surfaceWidth != width || surfaceHeight != height)
+                if (geometryChanged) {
                     handler.removeCallbacks(persistTransform)
                     persistDisplayTransform()
+                    attached = false
+                    touchActive = false
+                    touchTransform = null
+                    displaySourceWidth = 0
+                    displaySourceHeight = 0
+                    displayHostWidth = 0
+                    displayHostHeight = 0
+                    touchRotation = -1
+                    // Only a real host-size change invalidates the attached mirror.
+                    detachQuietly()
                 }
-                val geometryChanged = surfaceWidth != 0 && surfaceHeight != 0 &&
-                    (surfaceWidth != width || surfaceHeight != height)
                 surfaceWidth = width
                 surfaceHeight = height
                 surfaceReady = true
-                if (geometryChanged) {
-                    attached = false
-                    // A resized host Surface must not retain a mirror root from its old geometry.
-                    detachQuietly()
-                } else {
-                    attached = false
-                }
-                scheduleAttach()
+                if (!attached) scheduleAttach()
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
                 surfaceReady = false
@@ -504,7 +529,7 @@ class CoverMirrorActivity : Activity() {
 
     private fun scheduleAttach() {
         handler.removeCallbacks(retry)
-        handler.post(retry)
+        if (!attached) handler.post(retry)
     }
 
     private fun tryAttach() {
