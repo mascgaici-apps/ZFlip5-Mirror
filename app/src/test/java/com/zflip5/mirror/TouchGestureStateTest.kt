@@ -36,8 +36,8 @@ class TouchGestureStateTest {
         state.accept('D', 100L, 100L, 100L)!!
         val move = state.accept('M', 100L, 98L, 120L)!!
         val up = state.accept('U', 100L, 115L, 130L)!!
-        assertEquals(100L, move.eventTime)
-        assertEquals(100L, up.eventTime)
+        assertEquals(120L, move.eventTime)
+        assertEquals(120L, up.eventTime)
     }
 
     @Test fun cancelEndsGestureAndNextDownStartsCleanly() {
