@@ -94,6 +94,23 @@ class DisplayContentTransformTest {
         assertEquals(540f, source.second, 0.01f)
     }
 
+    @Test fun forwardAndInverseMappingRoundTripAfterMoveAndZoom() {
+        val t = DisplayContentTransform(2640, 1080, 748, 720, 0.73f, -310f, -85f)
+        val cover = t.mapSourcePoint(1337f, 421f)!!
+        val source = t.mapCoverPoint(cover.first, cover.second, true)!!
+        assertEquals(1337f, source.first, 0.001f)
+        assertEquals(421f, source.second, 0.001f)
+    }
+
+    @Test fun transformUsesTheSameHostGeometryForRenderingAndTouch() {
+        val t = DisplayContentTransform.fitCenter(748, 720, 2640, 1080)
+        assertEquals(748, t.hostWidth)
+        assertEquals(720, t.hostHeight)
+        val cover = t.mapSourcePoint(0f, 0f)!!
+        assertEquals(t.left, cover.first, 0f)
+        assertEquals(t.top, cover.second, 0f)
+    }
+
     @Test fun zoomedImageCanBeMovedAndClampedAtItsVisibleArea() {
         val t = DisplayContentTransform(1080, 2640, 748, 720, 0.5f, -400f, -900f)
         val source = t.mapCoverPoint(140f, 420f, true)!!

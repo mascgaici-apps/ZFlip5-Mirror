@@ -16,17 +16,26 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        recordLifecycle("connected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        runCatching { LiveTouch.cancel(this) }
+        if (instance === this) instance = null
+        recordLifecycle("unbound")
+        return super.onUnbind(intent)
+    }
 
     override fun onInterrupt() {
         LiveTouch.cancel(this)
     }
 
     override fun onDestroy() {
-        LiveTouch.cancel(this)
+        runCatching { LiveTouch.cancel(this) }
         if (instance === this) instance = null
+        recordLifecycle("destroyed")
         super.onDestroy()
     }
 
@@ -43,9 +52,20 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
     fun forwardTouch(action: Int, x: Float, y: Float): Boolean =
         LiveTouch.forward(this, action, x, y)
 
+    private fun recordLifecycle(state: String) {
+        runCatching {
+            getSharedPreferences("accessibility_health", MODE_PRIVATE).edit()
+                .putString("last_state", state)
+                .putLong("last_time", System.currentTimeMillis())
+                .apply()
+        }
+    }
+
     companion object {
         @Volatile var instance: MirrorTouchAccessibilityService? = null
             private set
+
+        fun isConnected(): Boolean = instance != null
     }
 }
 
