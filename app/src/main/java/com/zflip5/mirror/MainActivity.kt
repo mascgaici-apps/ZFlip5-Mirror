@@ -42,6 +42,15 @@ class MainActivity : Activity() {
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
     private var accessibilityWaitAttempts = 0
+    private val accessibilityMonitor = object : Runnable {
+        override fun run() {
+            if (isFinishing || !::status.isInitialized) return
+            if (isAccessibilityServiceEnabled() && !MirrorTouchAccessibilityService.isConnected()) {
+                beginPermissionFlow()
+            }
+            mainHandler.postDelayed(this, 5000L)
+        }
+    }
     private val accessibilityWaiter = object : Runnable {
         override fun run() {
             if (isFinishing || !::status.isInitialized) return
@@ -180,10 +189,13 @@ class MainActivity : Activity() {
         if (!::status.isInitialized || dialogShowing) return
         // Returning from Android's Accessibility page re-checks the real system state.
         beginPermissionFlow()
+        mainHandler.removeCallbacks(accessibilityMonitor)
+        mainHandler.postDelayed(accessibilityMonitor, 5000L)
     }
 
     override fun onPause() {
         mainHandler.removeCallbacks(accessibilityWaiter)
+        mainHandler.removeCallbacks(accessibilityMonitor)
         super.onPause()
     }
 
