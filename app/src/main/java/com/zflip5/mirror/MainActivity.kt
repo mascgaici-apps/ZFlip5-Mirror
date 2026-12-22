@@ -9,6 +9,11 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
@@ -397,24 +402,73 @@ class WirelessDebuggingRecoveryReceiver : android.content.BroadcastReceiver() {
             prefs.edit().putString("last_result", "developer_options_disabled").apply()
             return
         }
-        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        WirelessDebuggingRecoveryScheduler.schedule(context)
+    }
+}
+
+/** Persisted network-aware retry: wait for network rather than giving up at boot. */
+private object WirelessDebuggingRecoveryScheduler {
+    private const val JOB_ID = 1547001
+    fun schedule(context: android.content.Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+        val job = JobInfo.Builder(JOB_ID, ComponentName(context, WirelessDebuggingRecoveryJobService::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            .build()
+        scheduler.schedule(job)
+    }
+}
+
+class WirelessDebuggingRecoveryJobService : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val prefs = getSharedPreferences("wireless_recovery", MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) {
+            jobFinished(params, false)
+            return false
+        }
+        if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("last_result", "missing_write_secure_settings").apply()
+            jobFinished(params, false)
+            return false
+        }
+        val developerOptions = runCatching {
+            Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        if (!developerOptions) {
+            prefs.edit().putString("last_result", "developer_options_disabled").apply()
+            jobFinished(params, false)
+            return false
+        }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
         val wifiReady = runCatching {
             connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
                 ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
         }.getOrDefault(false)
         if (!wifiReady) {
-            prefs.edit().putString("last_result", "wifi_not_connected_at_boot").apply()
-            return
+            prefs.edit().putString("last_result", "waiting_for_wifi").apply()
+            jobFinished(params, true)
+            return false
         }
-        val writeAccepted = runCatching {
-            Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 1)
+        val accepted = runCatching {
+            Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 1)
         }.getOrDefault(false)
-        val actual = runCatching {
-            Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1
-        }.getOrDefault(false)
-        prefs.edit()
-            .putString("last_result", if (writeAccepted && actual) "setting_enabled" else "setting_write_rejected")
-            .putLong("last_attempt", System.currentTimeMillis())
-            .apply()
+        android.os.Handler(mainLooper).postDelayed({
+            val actual = runCatching {
+                Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
+            }.getOrDefault(false)
+            prefs.edit()
+                .putString("last_result", when {
+                    actual -> "setting_enabled_check_network_trust"
+                    accepted -> "setting_reset_or_rejected_check_trusted_wifi"
+                    else -> "setting_write_rejected"
+                })
+                .putLong("last_attempt", System.currentTimeMillis())
+                .apply()
+            jobFinished(params, false)
+        }, 2500L)
+        return true
     }
+
+    override fun onStopJob(params: JobParameters): Boolean = true
 }
