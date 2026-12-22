@@ -13,7 +13,6 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
-import android.content.ComponentName
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
@@ -376,7 +375,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.47-wireless-recovery-alpha"
+        private const val APP_VERSION = "1.5.48-wireless-recovery-retry"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
