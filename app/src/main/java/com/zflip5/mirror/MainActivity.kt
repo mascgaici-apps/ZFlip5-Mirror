@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
@@ -131,6 +133,23 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val wirelessRecoveryButton = Button(this).apply {
+            text = "无线调试自动恢复（默认关闭）"
+            setOnClickListener {
+                val prefs = getSharedPreferences("wireless_recovery", MODE_PRIVATE)
+                val enabled = prefs.getBoolean("enabled", false)
+                val hasPermission = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
+                if (!hasPermission) {
+                    showStatus("尚未完成一次性预配置。请通过电脑 ADB 执行：\n" +
+                        "adb shell pm grant " + packageName + " android.permission.WRITE_SECURE_SETTINGS\n\n" +
+                        "授权成功后重新打开本应用，再开启自动恢复。")
+                    return@setOnClickListener
+                }
+                prefs.edit().putBoolean("enabled", !enabled).apply()
+                text = if (!enabled) "无线调试自动恢复：已开启" else "无线调试自动恢复：已关闭"
+                showStatus(if (!enabled) "自动恢复已开启。重启后会在系统启动完成且 Wi-Fi 已连接时尝试开启无线调试；系统仍可能因网络信任或安全策略拒绝。" else "自动恢复已关闭，原有镜像功能不受影响。")
+            }
+        }
         val accessibilityHealthButton = Button(this).apply {
             text = "检查无障碍运行状态"
             setOnClickListener {
@@ -161,6 +180,7 @@ class MainActivity : Activity() {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(wirelessRecoveryButton, LinearLayout.LayoutParams(-1, -2))
             addView(accessibilityHealthButton, LinearLayout.LayoutParams(-1, -2))
             addView(accessibilitySettingsButton, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
@@ -351,7 +371,50 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.39-stability-restore"
+        private const val APP_VERSION = "1.5.47-wireless-recovery-alpha"
         private const val CRASH_FILE = "last_crash.txt"
+    }
+}
+
+
+/**
+ * User-opt-in boot recovery attempt. This does not bypass Android/Samsung
+ * wireless-debugging network trust or authorization requirements.
+ */
+class WirelessDebuggingRecoveryReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val prefs = context.getSharedPreferences("wireless_recovery", android.content.Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) return
+        if (context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("last_result", "missing_write_secure_settings").apply()
+            return
+        }
+        val devOptions = runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        if (!devOptions) {
+            prefs.edit().putString("last_result", "developer_options_disabled").apply()
+            return
+        }
+        val connectivity = context.getSystemService(ConnectivityManager::class.java)
+        val wifiReady = runCatching {
+            connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }.getOrDefault(false)
+        if (!wifiReady) {
+            prefs.edit().putString("last_result", "wifi_not_connected_at_boot").apply()
+            return
+        }
+        val writeAccepted = runCatching {
+            Settings.Global.putInt(context.contentResolver, "adb_wifi_enabled", 1)
+        }.getOrDefault(false)
+        val actual = runCatching {
+            Settings.Global.getInt(context.contentResolver, "adb_wifi_enabled", 0) == 1
+        }.getOrDefault(false)
+        prefs.edit()
+            .putString("last_result", if (writeAccepted && actual) "setting_enabled" else "setting_write_rejected")
+            .putLong("last_attempt", System.currentTimeMillis())
+            .apply()
     }
 }
