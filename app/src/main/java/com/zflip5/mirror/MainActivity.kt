@@ -131,9 +131,34 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val accessibilityHealthButton = Button(this).apply {
+            text = "检查无障碍运行状态"
+            setOnClickListener {
+                val enabled = isAccessibilityServiceEnabled()
+                val connected = MirrorTouchAccessibilityService.instance != null
+                val power = getSystemService(android.os.PowerManager::class.java)
+                val unrestricted = runCatching { power.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)
+                showStatus(
+                    "无障碍状态检查\n" +
+                    "系统开关：${if (enabled) "已开启" else "未开启"}\\n" +
+                    "服务连接：${if (connected) "已连接" else "未连接"}\\n" +
+                    "电池优化豁免：${if (unrestricted) "是" else "否"}（不代表三星后台限制状态）\\n" +
+                    "若系统开关关闭，请在系统无障碍设置中手动开启；若开关开启但服务未连接，请记录此状态。"
+                )
+            }
+        }
+        val accessibilitySettingsButton = Button(this).apply {
+            text = "打开无障碍设置"
+            setOnClickListener {
+                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    .onFailure { showStatus("无法打开无障碍设置：${it.message}") }
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(accessibilityHealthButton, LinearLayout.LayoutParams(-1, -2))
+            addView(accessibilitySettingsButton, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
