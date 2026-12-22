@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 87
-        versionName = "1.5.47-wireless-recovery-alpha"
+        versionCode = 88
+        versionName = "1.5.48-wireless-recovery-retry"
     }
 
     buildFeatures {
