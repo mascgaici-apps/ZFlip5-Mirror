@@ -3,7 +3,7 @@ name: Android signed build
 
 on:
   push:
-    branches: [main]
+    branches: [main, fix/accessibility-lifecycle-1.5.45]
   pull_request:
     branches: [main]
   workflow_dispatch:
