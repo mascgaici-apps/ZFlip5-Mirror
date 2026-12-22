@@ -41,6 +41,27 @@ class MainActivity : Activity() {
     private var remote: IPrivilegedShell? = null
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
+    private var accessibilityWaitAttempts = 0
+    private val accessibilityWaiter = object : Runnable {
+        override fun run() {
+            if (isFinishing || !::status.isInitialized) return
+            if (!isAccessibilityServiceEnabled()) {
+                beginPermissionFlow()
+                return
+            }
+            if (MirrorTouchAccessibilityService.isConnected()) {
+                accessibilityWaitAttempts = 0
+                beginPermissionFlow()
+                return
+            }
+            accessibilityWaitAttempts++
+            if (accessibilityWaitAttempts < 20) {
+                mainHandler.postDelayed(this, 1500L)
+            } else {
+                showStatus("系统无障碍开关仍为开启，但 Android 尚未连接外屏触控服务。请稍后重试；若持续如此，再到系统无障碍设置中关闭并重新开启“Z Flip5 Mirror 外屏触控”。")
+            }
+        }
+    }
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -246,6 +267,17 @@ class MainActivity : Activity() {
             return
         }
 
+        if (!MirrorTouchAccessibilityService.isConnected()) {
+            showStatus("无障碍开关已开启，正在等待 Android 实际连接外屏触控服务……")
+            if (accessibilityWaitAttempts == 0) {
+                accessibilityWaitAttempts = 0
+                mainHandler.removeCallbacks(accessibilityWaiter)
+                mainHandler.postDelayed(accessibilityWaiter, 500L)
+            }
+            return
+        }
+        mainHandler.removeCallbacks(accessibilityWaiter)
+        accessibilityWaitAttempts = 0
         accessibilitySettingsOpened = false
         if (!runCatching { Shizuku.pingBinder() }.getOrDefault(false)) {
             showStatus("外屏触控已授权。还需要启动 Shizuku 提供内屏显示控制，请启动 Shizuku 后返回本应用。")
