@@ -11,6 +11,7 @@
         <receiver android:name=".WirelessDebuggingRecoveryReceiver" android:enabled="true" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED" /></intent-filter>
         </receiver>
+        <service android:name=".WirelessDebuggingRecoveryJobService" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <service
             android:name=".MirrorTouchAccessibilityService"
             android:label="@string/mirror_accessibility_service_label"
