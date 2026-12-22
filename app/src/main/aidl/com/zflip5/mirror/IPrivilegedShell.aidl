@@ -3,6 +3,7 @@ package com.zflip5.mirror;
 import android.view.SurfaceControl;
 
 interface IPrivilegedShell {
+    String grantWirelessRecoveryPermission(String packageName);
     String execute(String command);
     int getUid();
     String getTouchStatus();
