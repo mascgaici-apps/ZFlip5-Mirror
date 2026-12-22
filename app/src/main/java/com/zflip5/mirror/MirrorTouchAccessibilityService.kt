@@ -16,6 +16,7 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
+        recordLifecycle("connected")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
@@ -32,8 +33,9 @@ class MirrorTouchAccessibilityService : AccessibilityService() {
     }
 
     override fun onDestroy() {
-        LiveTouch.cancel(this)
+        runCatching { LiveTouch.cancel(this) }
         if (instance === this) instance = null
+        recordLifecycle("destroyed")
         super.onDestroy()
     }
 
