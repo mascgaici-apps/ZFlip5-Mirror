@@ -138,55 +138,51 @@ class MainActivity : Activity() {
             }
         }
         val wirelessRecoveryButton = Button(this).apply {
-            text = "无线调试自动恢复（默认关闭）"
+            val prefs = getSharedPreferences("wireless_recovery", MODE_PRIVATE)
+            text = if (prefs.getBoolean("enabled", false)) "无线调试自动恢复：已开启" else "开启无线调试自动恢复"
             setOnClickListener {
-                val prefs = getSharedPreferences("wireless_recovery", MODE_PRIVATE)
                 val enabled = prefs.getBoolean("enabled", false)
-                val hasPermission = checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED
-                if (!hasPermission) {
-                    showStatus("尚未完成一次性预配置。请通过电脑 ADB 执行：\n" +
-                        "adb shell pm grant " + packageName + " android.permission.WRITE_SECURE_SETTINGS\n\n" +
-                        "授权成功后重新打开本应用，再开启自动恢复。")
+                if (enabled) {
+                    prefs.edit().putBoolean("enabled", false).apply()
+                    WirelessDebuggingRecoveryScheduler.cancel(this@MainActivity)
+                    text = "开启无线调试自动恢复"
+                    showStatus("无线调试自动恢复已关闭。")
                     return@setOnClickListener
                 }
-                prefs.edit().putBoolean("enabled", !enabled).apply()
-                text = if (!enabled) "无线调试自动恢复：已开启" else "无线调试自动恢复：已关闭"
-                showStatus(if (!enabled) "自动恢复已开启。重启后会在系统启动完成且 Wi-Fi 已连接时尝试开启无线调试；系统仍可能因网络信任或安全策略拒绝。" else "自动恢复已关闭，原有镜像功能不受影响。")
-            }
-        }
-        val accessibilityHealthButton = Button(this).apply {
-            text = "检查无障碍运行状态"
-            setOnClickListener {
-                val enabled = isAccessibilityServiceEnabled()
-                val connected = MirrorTouchAccessibilityService.instance != null
-                val power = getSystemService(android.os.PowerManager::class.java)
-                val unrestricted = runCatching { power.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)
-                val health = getSharedPreferences("accessibility_health", MODE_PRIVATE)
-                val lastState = health.getString("last_state", "尚无记录")
-                val lastTime = health.getLong("last_time", 0L)
-                showStatus(
-                    "最近服务状态：$lastState，时间：${if (lastTime > 0) Date(lastTime).toString() else "未知"}\n" +
-                    "无障碍状态检查\n" +
-                    "系统开关：${if (enabled) "已开启" else "未开启"}\\n" +
-                    "服务连接：${if (connected) "已连接" else "未连接"}\\n" +
-                    "电池优化豁免：${if (unrestricted) "是" else "否"}（不代表三星后台限制状态）\\n" +
-                    "若系统开关关闭，请在系统无障碍设置中手动开启；若开关开启但服务未连接，请记录此状态。"
-                )
-            }
-        }
-        val accessibilitySettingsButton = Button(this).apply {
-            text = "打开无障碍设置"
-            setOnClickListener {
-                runCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                    .onFailure { showStatus("无法打开无障碍设置：${it.message}") }
+                val bridge = remote
+                if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
+                    prefs.edit().putBoolean("enabled", true).apply()
+                    WirelessDebuggingRecoveryScheduler.schedule(this@MainActivity)
+                    text = "无线调试自动恢复：已开启"
+                    showStatus("已开启自动恢复。重启后会自动等待 Wi-Fi 并尝试恢复无线调试；Android 仍可能要求系统网络信任确认。")
+                } else if (bridge != null) {
+                    text = "正在完成授权……"
+                    Thread {
+                        val grant = runCatching { bridge.grantWirelessRecoveryPermission(packageName) }
+                            .getOrElse { "exit=125\\n" + it.javaClass.simpleName + ": " + it.message }
+                        runOnUiThread {
+                            if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
+                                prefs.edit().putBoolean("enabled", true).apply()
+                                WirelessDebuggingRecoveryScheduler.schedule(this@MainActivity)
+                                text = "无线调试自动恢复：已开启"
+                                showStatus("授权完成，自动恢复已开启。")
+                            } else {
+                                text = "开启无线调试自动恢复"
+                                showStatus("Shizuku 未能完成系统授权：\n" + grant + "\n请确认 Shizuku 已通过 ADB 正常启动并授权本应用。")
+                            }
+                        }
+                    }.start()
+                } else {
+                    showStatus("请先启动 Shizuku 并允许 Z Flip5 Mirror 使用 Shizuku。返回本应用后再点这一个开关即可继续；无需手动执行 ADB 命令。")
+                    val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    if (launch != null) runCatching { startActivity(launch) }
+                }
             }
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
             addView(wirelessRecoveryButton, LinearLayout.LayoutParams(-1, -2))
-            addView(accessibilityHealthButton, LinearLayout.LayoutParams(-1, -2))
-            addView(accessibilitySettingsButton, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
@@ -375,7 +371,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.48-wireless-recovery-retry"
+        private const val APP_VERSION = "1.5.49-wireless-recovery-one-switch"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
@@ -408,6 +404,9 @@ class WirelessDebuggingRecoveryReceiver : android.content.BroadcastReceiver() {
 /** Persisted network-aware retry: wait for network rather than giving up at boot. */
 private object WirelessDebuggingRecoveryScheduler {
     private const val JOB_ID = 1547001
+    fun cancel(context: android.content.Context) {
+        context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+    }
     fun schedule(context: android.content.Context) {
         val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
         val job = JobInfo.Builder(JOB_ID, ComponentName(context, WirelessDebuggingRecoveryJobService::class.java))
