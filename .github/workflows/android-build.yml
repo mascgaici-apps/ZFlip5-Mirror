@@ -4,6 +4,8 @@ name: Android signed build
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -131,7 +133,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.39-stability-restore-signed-update-v79
+          name: ZFlip5-Mirror-1.5.49-wireless-recovery-one-switch-signed-update-v89
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30

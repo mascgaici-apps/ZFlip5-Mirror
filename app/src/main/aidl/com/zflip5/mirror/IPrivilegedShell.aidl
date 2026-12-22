@@ -3,12 +3,15 @@ package com.zflip5.mirror;
 import android.view.SurfaceControl;
 
 interface IPrivilegedShell {
+    String grantWirelessRecoveryPermission(String packageName);
     String execute(String command);
     int getUid();
     String getTouchStatus();
     String getTouchDiagnostics();
     int getInputViewportOrientation();
     int[] getInputViewportGeometry();
+    float[] getMirrorTransform();
+    String getRuntimeProfile();
     String startInnerMirror();
     String restoreDeviceState();
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight);

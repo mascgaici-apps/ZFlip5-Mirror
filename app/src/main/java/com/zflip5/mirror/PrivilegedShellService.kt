@@ -26,6 +26,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var mirrorSourceHeight = 0
     @Volatile private var mirrorHostWidth = 0
     @Volatile private var mirrorHostHeight = 0
+    @Volatile private var mirrorViewportOrientation = -1
+    @Volatile private var mirrorScale = 0f
+    @Volatile private var mirrorPositionX = 0f
+    @Volatile private var mirrorPositionY = 0f
     private val touchLock = Any()
     private var coverPointerActive = false
     private val touchReplayExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-input-replay").apply { isDaemon = true } }
@@ -41,10 +45,17 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     // Match OpenCover's input path: one ordered writer, with no per-event Binder wait.
     private val touchWriteExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-touch-writer").apply { isDaemon = true } }
     private var touchGeneration = 0L
+    private var pendingMoveLine: String? = null
+    private var moveDrainScheduled = false
+    // One UI 8.5+ uses a lossless ordered MOVE stream; One UI 7.0 keeps legacy coalescing.
+    @Volatile private var losslessTouchStream = false
+    @Volatile private var selectedTouchPolicy = "UNINITIALIZED"
     @Volatile private var lastTouchResult = "尚未转发触摸"
     private val coverEventCount = AtomicLong()
     private val serverAckCount = AtomicLong()
     private val serverRejectCount = AtomicLong()
+    private val moveCoalescedCount = AtomicLong()
+    private val touchEventSequence = AtomicLong()
     @Volatile private var serverInfo = "输入进程信息尚未返回"
     @Volatile private var lastCoverEvent = "尚无外屏触摸事件"
     @Volatile private var lastServerAck = "尚无输入 ACK"
@@ -59,6 +70,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     constructor(context: Context) : super() { appContext = context.applicationContext }
 
     override fun getUid(): Int = Process.myUid()
+
+    /** Grant only this app's one-time wireless-recovery permission through an already-authorized Shizuku shell. */
+    override fun grantWirelessRecoveryPermission(packageName: String): String {
+        val context = appContext ?: return "exit=125\\n应用上下文不可用"
+        if (packageName != context.packageName) return "exit=126\\n拒绝为其他应用授予权限"
+        return runCommand("/system/bin/pm", "grant", packageName, "android.permission.WRITE_SECURE_SETTINGS")
+    }
 
     override fun getTouchStatus(): String = lastTouchResult
 
@@ -89,6 +107,39 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         else intArrayOf(orientation, 0, 0)
     }
 
+    /** [sourceWidth, sourceHeight, hostWidth, hostHeight, scale, left, top, viewportRotation]. */
+    override fun getMirrorTransform(): FloatArray = synchronized(mirrorLock) {
+        floatArrayOf(
+            mirrorSourceWidth.toFloat(), mirrorSourceHeight.toFloat(),
+            mirrorHostWidth.toFloat(), mirrorHostHeight.toFloat(),
+            mirrorScale, mirrorPositionX, mirrorPositionY,
+            mirrorViewportOrientation.toFloat()
+        )
+    }
+
+    /** Detect Samsung software and both physical/logical display geometry at runtime. */
+    override fun getRuntimeProfile(): String {
+        val context = appContext
+        val display = context?.getSystemService(DisplayManager::class.java)?.getDisplay(SOURCE_DISPLAY_ID)
+        val metrics = DisplayMetrics()
+        if (display != null) runCatching { display.getRealMetrics(metrics) }
+        val viewport = getInputViewportGeometry()
+        fun property(name: String): String =
+            runCommand("/system/bin/getprop", name).substringAfter('\n', "").trim()
+        return MirrorRuntimeProfile.create(
+            model = property("ro.product.model").ifBlank { android.os.Build.MODEL },
+            androidRelease = android.os.Build.VERSION.RELEASE.orEmpty(),
+            sdkInt = android.os.Build.VERSION.SDK_INT,
+            oneUiRaw = property("ro.build.version.oneui"),
+            buildId = property("ro.build.id").ifBlank { android.os.Build.ID },
+            panelWidth = display?.mode?.physicalWidth ?: 0,
+            panelHeight = display?.mode?.physicalHeight ?: 0,
+            logicalWidth = viewport.getOrNull(1) ?: metrics.widthPixels,
+            logicalHeight = viewport.getOrNull(2) ?: metrics.heightPixels,
+            inputRotation = viewport.getOrNull(0) ?: -1
+        ).diagnosticSummary()
+    }
+
     override fun getTouchDiagnostics(): String {
         val inputDump = runCommand("/system/bin/dumpsys", "input")
         val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
@@ -99,10 +150,17 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
         return buildString {
             appendLine("ZFlip5-Mirror 触摸诊断")
-            appendLine("Shizuku PID=" + Process.myPid() + " UID=" + Process.myUid() + " touchProcessAlive=" + (touchProcess?.isAlive == true) + " touchProcessInfo=" + serverInfo)
+            val process = touchProcess
+            val processAlive = process?.isAlive == true
+            appendLine("Shizuku PID=" + Process.myPid() + " UID=" + Process.myUid() +
+                " touchProcessAlive=" + processAlive +
+                " touchProcessInfo=" + serverInfo)
             appendLine("输入服务：" + serverInfo)
-            appendLine("外屏事件已转发：" + coverEventCount.get() + " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
+            appendLine("触控策略：selected=" + selectedTouchPolicy + " active=" + (if (losslessTouchStream) "ONE_UI_8_5_LOSSLESS" else "LEGACY_COALESCED") + " processAlive=" + processAlive)
+            appendLine("外屏事件：" + coverEventCount.get() + " MOVE合并丢弃：" + moveCoalescedCount.get() +
+                " 输入ACK成功：" + serverAckCount.get() + " 输入ACK失败：" + serverRejectCount.get())
             appendLine("首个手势同步验证待触发：" + diagnosticModeArmed + "（WAIT_FOR_FINISH=2）")
+            appendLine("运行环境：" + getRuntimeProfile())
             appendLine("镜像变换参数：" + mirrorTransformInfo)
             appendLine("坐标映射参数：" + touchMappingInfo)
             appendLine("首个系统 ACK：" + firstServerAck)
@@ -169,7 +227,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 ?: return@synchronized "错误：系统 DisplayManager 不可用。"
             val sourceDisplay = displayManager.getDisplay(SOURCE_DISPLAY_ID)
                 ?: return@synchronized "错误：找不到内屏逻辑显示器 Display 0。"
-            stopSurfaceMirrorLocked()
+            // Replacing the mirror Surface must not tear down the independent input process.
+            removeMirrorSurfaceLocked()
             try {
                 val surfaceClass = SurfaceControl::class.java
                 val mirrorSurface = surfaceClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
@@ -205,33 +264,37 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 // Applying the panel rotation to this already-rotated logical layer rotates it
                 // a second time and places the image in the wrong corner. Fit the mirror root
                 // directly from the authoritative InputDispatcher logical viewport.
-                val layerWidth = logicalWidth
-                val layerHeight = logicalHeight
-                val transform = SurfaceMirrorTransform.create(
-                    layerWidth, layerHeight, logicalWidth, logicalHeight,
-                    0, hostWidth, hostHeight
+                // mirrorDisplay exposes the active logical layer-stack viewport here.
+                // Use the same transform value object as the Activity's inverse touch mapping.
+                val transform = DisplayContentTransform.fitCenter(
+                    hostWidth, hostHeight, logicalWidth, logicalHeight
                 )
                 mirrorSourceWidth = logicalWidth
                 mirrorSourceHeight = logicalHeight
                 mirrorHostWidth = hostWidth
                 mirrorHostHeight = hostHeight
-                mirrorTransformInfo = "panelMode=${bufferWidth}x${bufferHeight} layerSpace=${layerWidth}x${layerHeight} viewport=${logicalWidth}x${logicalHeight} inputOrientation=${viewportOrientation} appliedRotation=0 host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}x${"%.1f".format(java.util.Locale.US, transform.displayedHeight)} matrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] pos=(${transform.positionX},${transform.positionY})"
-                val setMatrix = transactionClass.getMethod(
+                mirrorViewportOrientation = viewportOrientation
+                mirrorScale = transform.scale
+                mirrorPositionX = transform.left
+                mirrorPositionY = transform.top
+                mirrorTransformInfo = "panelMode=${bufferWidth}x${bufferHeight} viewport=${logicalWidth}x${logicalHeight} orientation=${viewportOrientation} host=${hostWidth}x${hostHeight} image=${"%.1f".format(java.util.Locale.US, transform.contentWidth)}x${"%.1f".format(java.util.Locale.US, transform.contentHeight)} scale=${transform.scale} position=(${transform.left},${transform.top})"
+                transactionClass.getMethod(
                     "setMatrix", surfaceClass,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
-                )
-                setMatrix.invoke(
-                    transaction, mirrorSurface,
-                    transform.dsdx, transform.dtdx, transform.dsdy, transform.dtdy
-                )
+                ).invoke(transaction, mirrorSurface, transform.scale, 0f, 0f, transform.scale)
                 transactionClass.getMethod(
                     "setPosition", surfaceClass,
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
-                ).invoke(transaction, mirrorSurface, transform.positionX, transform.positionY)
+                ).invoke(transaction, mirrorSurface, transform.left, transform.top)
                 transactionClass.getMethod("show", surfaceClass).invoke(transaction, mirrorSurface)
                 transactionClass.getMethod("apply").invoke(transaction)
-                "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n镜像图层坐标：${layerWidth}×${layerHeight} 输入方向=${viewportOrientation} 图层额外旋转=0°\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.displayedWidth)}×${"%.1f".format(java.util.Locale.US, transform.displayedHeight)}\\nMatrix=[${transform.dsdx},${transform.dsdy};${transform.dtdx},${transform.dtdy}] Position=(${"%.1f".format(java.util.Locale.US, transform.positionX)},${"%.1f".format(java.util.Locale.US, transform.positionY)})"
+                val inputReady = synchronized(touchLock) { ensureTouchServerLocked() }
+                if (!inputReady) {
+                    removeMirrorSurfaceLocked()
+                    return@synchronized "镜像层已创建，但触摸输入进程启动失败：" + lastTouchResult
+                }
+                "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
@@ -262,6 +325,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     Float::class.javaPrimitiveType!!, Float::class.javaPrimitiveType!!
                 ).invoke(transaction, mirror, positionX, positionY)
                 transactionClass.getMethod("apply").invoke(transaction)
+                mirrorScale = scale
+                mirrorPositionX = positionX
+                mirrorPositionY = positionY
                 mirrorTransformInfo = "interactive scale=$scale source=${mirrorSourceWidth}x${mirrorSourceHeight} host=${mirrorHostWidth}x${mirrorHostHeight} pos=(${positionX},${positionY})"
                 true
             } catch (t: Throwable) {
@@ -389,7 +455,11 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
         return try {
             val quotedApk = "'" + apk.replace("'", "'\\''") + "'"
-            val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0"
+            val profile = getRuntimeProfile()
+            losslessTouchStream = profile.contains("profile=ONE_UI_8_5_PLUS")
+            selectedTouchPolicy = if (losslessTouchStream) "ONE_UI_8_5_LOSSLESS" else "LEGACY_COALESCED"
+            val policyArg = if (losslessTouchStream) "strict" else "legacy"
+            val command = "CLASSPATH=$quotedApk exec /system/bin/app_process / com.zflip5.mirror.TouchServer 0 $policyArg"
             val process = ProcessBuilder("sh", "-c", command).redirectErrorStream(false).start()
             val reader = process.inputStream.bufferedReader()
             Thread {
@@ -405,27 +475,42 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             }
             touchProcess = process
             touchWriter = BufferedWriter(OutputStreamWriter(process.outputStream))
+            serverInfo = "输入进程已启动，等待 INFO"
+            firstServerAck = "当前输入进程尚无首个 ACK"
+            lastServerAck = "当前输入进程尚无 ACK"
+            serverAckCount.set(0)
+            serverRejectCount.set(0)
+            moveCoalescedCount.set(0)
+            val readerGeneration = touchGeneration
             Thread {
                 try {
                     reader.useLines { lines ->
                         lines.forEach { line ->
-                            val fields = line.split('|', limit = 3)
-                            if (fields.size == 3 && fields[0] == "ACK") {
-                                if (fields[1] == "1") serverAckCount.incrementAndGet() else serverRejectCount.incrementAndGet()
-                                lastServerAck = line
-                                if (firstServerAck == "尚无首个输入 ACK") firstServerAck = line
-                                lastTouchResult = if (fields[1] == "1") "系统输入注入成功：" + fields[2] else "系统输入注入失败：" + fields[2]
-                            } else if (line.startsWith("INFO|")) {
-                                serverInfo = line.removePrefix("INFO|")
-                            } else {
-                                Log.d("ZFlip5MirrorInput", line)
-                                if (line.startsWith("ERR|")) lastServerAck = line
+                            synchronized(touchLock) {
+                                // Ignore output from a process that belongs to an older server generation.
+                                if (readerGeneration != touchGeneration) return@synchronized
+                                val fields = line.split('|', limit = 3)
+                                if (fields.size == 3 && fields[0] == "ACK") {
+                                    if (fields[1] == "1") serverAckCount.incrementAndGet() else serverRejectCount.incrementAndGet()
+                                    lastServerAck = line
+                                    if (firstServerAck == "当前输入进程尚无首个 ACK") firstServerAck = line
+                                    lastTouchResult = if (fields[1] == "1")
+                                        "输入注入 ACK 成功（仅表示系统注入通道接受/完成，不代表目标应用已执行点击）：" + fields[2]
+                                    else "输入注入 ACK 失败：" + fields[2]
+                                } else if (line.startsWith("INFO|")) {
+                                    serverInfo = line.removePrefix("INFO|")
+                                } else {
+                                    Log.d("ZFlip5MirrorInput", line)
+                                    if (line.startsWith("ERR|")) lastServerAck = line
+                                }
                             }
                         }
                     }
                 } catch (_: Throwable) { }
             }.apply { isDaemon = true; name = "mirror-touch-output"; start() }
-            lastTouchResult = "实时 MotionEvent 注入进程已就绪；事件将异步送入 Display 0"
+            lastTouchResult = if (losslessTouchStream)
+                "One UI 8.5+ 无损有序触控通道已就绪（保留全部 MOVE；Display 0）"
+            else "实时 MotionEvent 注入进程已就绪；事件将异步送入 Display 0（旧版 MOVE 合并策略）"
             true
         } catch (t: Throwable) {
             lastTouchResult = "实时输入进程异常：${t.javaClass.simpleName}: ${t.message}"
@@ -449,13 +534,14 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         if (kind == 'D' && !ensureTouchServerLocked()) return@synchronized false
         if (kind == 'D') activeGestureMode = if (diagnosticModeArmed) 2 else 0
         coverEventCount.incrementAndGet()
+        val sequence = touchEventSequence.incrementAndGet()
         touchMappingInfo = "viewportOrientation=" + rotation + " viewport=" + physicalWidth + "x" + physicalHeight + " touchTarget=" + logicalWidth + "x" + logicalHeight
-        lastCoverEvent = "kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
+        lastCoverEvent = "seq=" + sequence + " kind=" + kind + " cover=(" + coverX + "," + coverY + ")/" + coverWidth + "x" + coverHeight + " mapped=(" + x + "," + y + ") display=0 mode=" + activeGestureMode
         if (touchWriter == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时触摸进程未就绪，事件 $kind 未发送"
             return@synchronized false
         }
-        val queued = writeTouchLocked(kind, x, y, downTime, eventTime)
+        val queued = writeTouchLocked(kind, x, y, downTime, eventTime, sequence)
         if (kind == 'U' || kind == 'C') {
             if (activeGestureMode == 2) diagnosticModeArmed = false
             activeGestureMode = 0
@@ -463,46 +549,83 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         queued
     }
 
-    private fun writeTouchLocked(kind: Char, x: Float, y: Float, downTime: Long, eventTime: Long): Boolean {
+    private fun writeTouchLocked(kind: Char, x: Float, y: Float, downTime: Long, eventTime: Long, sequence: Long): Boolean {
         val writer = touchWriter
         if (writer == null || touchProcess?.isAlive != true) {
             lastTouchResult = "实时输入进程未运行，事件 $kind 未发送"
             return false
         }
-        val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime"
+        val line = "$kind 0 0:$x:$y $activeGestureMode $downTime $eventTime $sequence"
         val generation = touchGeneration
         return try {
-            touchWriteExecutor.execute {
-                synchronized(touchLock) {
-                    if (generation != touchGeneration) return@synchronized
-                    val activeWriter = touchWriter ?: return@synchronized
-                    try {
-                        activeWriter.write(line)
-                        activeWriter.newLine()
-                        activeWriter.flush()
-                        lastTouchResult = "事件 $kind 已异步发送到输入进程（Display 0）；目标应用执行结果未确认"
-                    } catch (t: Throwable) {
-                        lastTouchResult = "异步发送事件 $kind 失败：${t.javaClass.simpleName}: ${t.message}"
-                        stopTouchServerLocked()
+            if (kind == 'M' && !losslessTouchStream) {
+                // One UI 7.0 retains the previously shipped MOVE coalescing behavior.
+                // One UI 8.5+ queues every MOVE below to preserve gesture timing/velocity.
+                // If the writer falls behind the display refresh rate, keep the newest
+                // pending coordinate instead of building an unbounded MOVE backlog.
+                if (pendingMoveLine != null) moveCoalescedCount.incrementAndGet()
+                pendingMoveLine = line
+                if (!moveDrainScheduled) {
+                    moveDrainScheduled = true
+                    touchWriteExecutor.execute {
+                        synchronized(touchLock) {
+                            // A drain queued by an old service generation must never
+                            // consume MOVE data belonging to a newly started gesture.
+                            if (generation != touchGeneration) return@synchronized
+                            val latest = pendingMoveLine
+                            pendingMoveLine = null
+                            moveDrainScheduled = false
+                            if (latest != null) writeTouchLineLocked(latest, generation, 'M')
+                        }
                     }
                 }
+                lastTouchResult = "MOVE 已进入合并队列；保留最新坐标，手势边界事件保持原序"
+                true
+            } else {
+                // The single-thread executor guarantees any scheduled MOVE drain runs
+                // before UP/CANCEL, so the final position is never reordered past release.
+                touchWriteExecutor.execute {
+                    synchronized(touchLock) {
+                        writeTouchLineLocked(line, generation, kind)
+                    }
+                }
+                lastTouchResult = "事件 $kind 已加入有序触控队列（Display 0）"
+                true
             }
-            lastTouchResult = "事件 $kind 已加入有序触控队列（Display 0）；目标应用执行结果未确认"
-            true
         } catch (t: Throwable) {
             lastTouchResult = "触控队列不可用：${t.javaClass.simpleName}: ${t.message}"
             false
         }
     }
 
+    private fun writeTouchLineLocked(line: String, generation: Long, kind: Char) {
+        if (generation != touchGeneration) return
+        val activeWriter = touchWriter ?: return
+        if (touchProcess?.isAlive != true) return
+        try {
+            activeWriter.write(line)
+            activeWriter.newLine()
+            activeWriter.flush()
+            lastTouchResult = "事件 $kind 已写入实时输入进程（Display 0）；等待带序号的系统 ACK"
+        } catch (t: Throwable) {
+            lastTouchResult = "异步发送事件 $kind 失败：${t.javaClass.simpleName}: ${t.message}"
+            stopTouchServerLocked()
+        }
+    }
+
     private fun stopTouchServerLocked() {
         touchGeneration++
         replayGeneration++
+        pendingMoveLine = null
+        moveDrainScheduled = false
+        losslessTouchStream = false
         replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
+        val hadProcess = touchProcess != null
         runCatching { touchProcess?.destroy() }
         touchProcess = null
+        serverInfo = if (hadProcess) "输入进程已停止" else "输入进程未运行"
         coverPointerActive = false
     }
 
@@ -513,6 +636,11 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun stopSurfaceMirrorLocked() {
         synchronized(touchLock) { stopTouchServerLocked() }
+        removeMirrorSurfaceLocked()
+    }
+
+    /** Remove only the SurfaceControl layer; input lifetime is managed separately. */
+    private fun removeMirrorSurfaceLocked() {
         // Clear ownership before invoking hidden SurfaceControl APIs so a failed
         // remove cannot leave this service believing an obsolete layer is active.
         val mirror = activeMirrorSurface
@@ -521,6 +649,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         mirrorSourceHeight = 0
         mirrorHostWidth = 0
         mirrorHostHeight = 0
+        mirrorViewportOrientation = -1
+        mirrorScale = 0f
+        mirrorPositionX = 0f
+        mirrorPositionY = 0f
         if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
             val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")

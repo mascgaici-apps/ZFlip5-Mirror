@@ -7,6 +7,12 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
 import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.os.Handler
@@ -131,9 +137,52 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val wirelessRecoveryButton = Button(this).apply {
+            val prefs = getSharedPreferences("wireless_recovery", MODE_PRIVATE)
+            text = if (prefs.getBoolean("enabled", false)) "无线调试自动恢复：已开启" else "开启无线调试自动恢复"
+            setOnClickListener {
+                val enabled = prefs.getBoolean("enabled", false)
+                if (enabled) {
+                    prefs.edit().putBoolean("enabled", false).apply()
+                    WirelessDebuggingRecoveryScheduler.cancel(this@MainActivity)
+                    text = "开启无线调试自动恢复"
+                    showStatus("无线调试自动恢复已关闭。")
+                    return@setOnClickListener
+                }
+                val bridge = remote
+                if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
+                    prefs.edit().putBoolean("enabled", true).apply()
+                    WirelessDebuggingRecoveryScheduler.schedule(this@MainActivity)
+                    text = "无线调试自动恢复：已开启"
+                    showStatus("已开启自动恢复。重启后会自动等待 Wi-Fi 并尝试恢复无线调试；Android 仍可能要求系统网络信任确认。")
+                } else if (bridge != null) {
+                    text = "正在完成授权……"
+                    Thread {
+                        val grant = runCatching { bridge.grantWirelessRecoveryPermission(packageName) }
+                            .getOrElse { "exit=125\\n" + it.javaClass.simpleName + ": " + it.message }
+                        runOnUiThread {
+                            if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") == PackageManager.PERMISSION_GRANTED) {
+                                prefs.edit().putBoolean("enabled", true).apply()
+                                WirelessDebuggingRecoveryScheduler.schedule(this@MainActivity)
+                                text = "无线调试自动恢复：已开启"
+                                showStatus("授权完成，自动恢复已开启。")
+                            } else {
+                                text = "开启无线调试自动恢复"
+                                showStatus("Shizuku 未能完成系统授权：\n" + grant + "\n请确认 Shizuku 已通过 ADB 正常启动并授权本应用。")
+                            }
+                        }
+                    }.start()
+                } else {
+                    showStatus("请先启动 Shizuku 并允许 Z Flip5 Mirror 使用 Shizuku。返回本应用后再点这一个开关即可继续；无需手动执行 ADB 命令。")
+                    val launch = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                    if (launch != null) runCatching { startActivity(launch) }
+                }
+            }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(wirelessRecoveryButton, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
@@ -322,7 +371,102 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.39-stability-restore"
+        private const val APP_VERSION = "1.5.49-wireless-recovery-one-switch"
         private const val CRASH_FILE = "last_crash.txt"
     }
+}
+
+
+/**
+ * User-opt-in boot recovery attempt. This does not bypass Android/Samsung
+ * wireless-debugging network trust or authorization requirements.
+ */
+class WirelessDebuggingRecoveryReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(context: android.content.Context, intent: Intent?) {
+        if (intent?.action != Intent.ACTION_BOOT_COMPLETED) return
+        val prefs = context.getSharedPreferences("wireless_recovery", android.content.Context.MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) return
+        if (context.checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("last_result", "missing_write_secure_settings").apply()
+            return
+        }
+        val devOptions = runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        if (!devOptions) {
+            prefs.edit().putString("last_result", "developer_options_disabled").apply()
+            return
+        }
+        WirelessDebuggingRecoveryScheduler.schedule(context)
+    }
+}
+
+/** Persisted network-aware retry: wait for network rather than giving up at boot. */
+private object WirelessDebuggingRecoveryScheduler {
+    private const val JOB_ID = 1547001
+    fun cancel(context: android.content.Context) {
+        context.getSystemService(JobScheduler::class.java)?.cancel(JOB_ID)
+    }
+    fun schedule(context: android.content.Context) {
+        val scheduler = context.getSystemService(JobScheduler::class.java) ?: return
+        val job = JobInfo.Builder(JOB_ID, ComponentName(context, WirelessDebuggingRecoveryJobService::class.java))
+            .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+            .setPersisted(true)
+            .setBackoffCriteria(30_000L, JobInfo.BACKOFF_POLICY_EXPONENTIAL)
+            .build()
+        scheduler.schedule(job)
+    }
+}
+
+class WirelessDebuggingRecoveryJobService : JobService() {
+    override fun onStartJob(params: JobParameters): Boolean {
+        val prefs = getSharedPreferences("wireless_recovery", MODE_PRIVATE)
+        if (!prefs.getBoolean("enabled", false)) {
+            jobFinished(params, false)
+            return false
+        }
+        if (checkSelfPermission("android.permission.WRITE_SECURE_SETTINGS") != PackageManager.PERMISSION_GRANTED) {
+            prefs.edit().putString("last_result", "missing_write_secure_settings").apply()
+            jobFinished(params, false)
+            return false
+        }
+        val developerOptions = runCatching {
+            Settings.Global.getInt(contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+        }.getOrDefault(false)
+        if (!developerOptions) {
+            prefs.edit().putString("last_result", "developer_options_disabled").apply()
+            jobFinished(params, false)
+            return false
+        }
+        val connectivity = getSystemService(ConnectivityManager::class.java)
+        val wifiReady = runCatching {
+            connectivity.activeNetwork?.let { connectivity.getNetworkCapabilities(it) }
+                ?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+        }.getOrDefault(false)
+        if (!wifiReady) {
+            prefs.edit().putString("last_result", "waiting_for_wifi").apply()
+            jobFinished(params, true)
+            return false
+        }
+        val accepted = runCatching {
+            Settings.Global.putInt(contentResolver, "adb_wifi_enabled", 1)
+        }.getOrDefault(false)
+        android.os.Handler(mainLooper).postDelayed({
+            val actual = runCatching {
+                Settings.Global.getInt(contentResolver, "adb_wifi_enabled", 0) == 1
+            }.getOrDefault(false)
+            prefs.edit()
+                .putString("last_result", when {
+                    actual -> "setting_enabled_check_network_trust"
+                    accepted -> "setting_reset_or_rejected_check_trusted_wifi"
+                    else -> "setting_write_rejected"
+                })
+                .putLong("last_attempt", System.currentTimeMillis())
+                .apply()
+            jobFinished(params, false)
+        }, 2500L)
+        return true
+    }
+
+    override fun onStopJob(params: JobParameters): Boolean = true
 }
