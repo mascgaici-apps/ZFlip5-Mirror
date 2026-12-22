@@ -182,6 +182,11 @@ class MainActivity : Activity() {
         beginPermissionFlow()
     }
 
+    override fun onPause() {
+        mainHandler.removeCallbacks(accessibilityWaiter)
+        super.onPause()
+    }
+
     override fun onDestroy() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
@@ -269,9 +274,8 @@ class MainActivity : Activity() {
 
         if (!MirrorTouchAccessibilityService.isConnected()) {
             showStatus("无障碍开关已开启，正在等待 Android 实际连接外屏触控服务……")
-            if (accessibilityWaitAttempts == 0) {
+            if (!mainHandler.hasCallbacks(accessibilityWaiter)) {
                 accessibilityWaitAttempts = 0
-                mainHandler.removeCallbacks(accessibilityWaiter)
                 mainHandler.postDelayed(accessibilityWaiter, 500L)
             }
             return
