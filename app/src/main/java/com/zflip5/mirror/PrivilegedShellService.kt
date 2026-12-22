@@ -71,6 +71,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     override fun getUid(): Int = Process.myUid()
 
+    /** Grant only this app's one-time wireless-recovery permission through an already-authorized Shizuku shell. */
+    override fun grantWirelessRecoveryPermission(packageName: String): String {
+        val context = appContext ?: return "exit=125\\n应用上下文不可用"
+        if (packageName != context.packageName) return "exit=126\\n拒绝为其他应用授予权限"
+        return runCommand("/system/bin/pm", "grant", packageName, "android.permission.WRITE_SECURE_SETTINGS")
+    }
+
     override fun getTouchStatus(): String = lastTouchResult
 
     /**
