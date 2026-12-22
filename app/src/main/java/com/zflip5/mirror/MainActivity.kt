@@ -138,7 +138,11 @@ class MainActivity : Activity() {
                 val connected = MirrorTouchAccessibilityService.instance != null
                 val power = getSystemService(android.os.PowerManager::class.java)
                 val unrestricted = runCatching { power.isIgnoringBatteryOptimizations(packageName) }.getOrDefault(false)
+                val health = getSharedPreferences("accessibility_health", MODE_PRIVATE)
+                val lastState = health.getString("last_state", "尚无记录")
+                val lastTime = health.getLong("last_time", 0L)
                 showStatus(
+                    "最近服务状态：$lastState，时间：${if (lastTime > 0) Date(lastTime).toString() else "未知"}\n" +
                     "无障碍状态检查\n" +
                     "系统开关：${if (enabled) "已开启" else "未开启"}\\n" +
                     "服务连接：${if (connected) "已连接" else "未连接"}\\n" +
