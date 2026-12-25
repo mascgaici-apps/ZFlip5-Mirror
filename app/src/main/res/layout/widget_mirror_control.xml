@@ -36,19 +36,32 @@
             android:focusable="true"
             android:text="启动镜像"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
         <TextView
             android:id="@+id/widget_mirror_settings"
             android:layout_width="0dp"
             android:layout_height="48dp"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="6dp"
             android:layout_weight="1"
             android:gravity="center"
             android:background="#3C4043"
             android:clickable="true"
             android:focusable="true"
-            android:text="设置"
+            android:text="软件设置"
             android:textColor="#FFFFFF"
-            android:textSize="14sp" />
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/widget_mirror_system_settings"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_marginStart="6dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#3C4043"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="系统设置"
+            android:textColor="#FFFFFF"
+            android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>
