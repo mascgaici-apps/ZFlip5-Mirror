@@ -133,7 +133,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.56-widget-state-extra-fix-signed-update-v96
+          name: ZFlip5-Mirror-1.5.57-state-readback-fix-signed-update-v97
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
