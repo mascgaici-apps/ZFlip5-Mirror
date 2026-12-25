@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 98
-        versionName = "1.5.58-state-readback-parser-fix"
+        versionCode = 99
+        versionName = "1.5.59-widget-state-action-fallback"
     }
 
     buildFeatures {
