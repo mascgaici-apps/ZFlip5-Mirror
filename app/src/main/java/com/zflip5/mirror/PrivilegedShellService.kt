@@ -73,6 +73,29 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     override fun getTouchStatus(): String = lastTouchResult
 
+    /** Read-only logical display inventory used to verify inner/cover screen modes. */
+    override fun getDisplayStateSnapshot(): String {
+        val context = appContext ?: return "DisplayManager 不可用：Shizuku 服务 Context 未初始化。"
+        val manager = context.getSystemService(DisplayManager::class.java)
+            ?: return "DisplayManager 不可用。"
+        return runCatching {
+            manager.displays.sortedBy { it.displayId }.joinToString("\\n") { display ->
+                val state = when (display.state) {
+                    android.view.Display.STATE_ON -> "ON"
+                    android.view.Display.STATE_OFF -> "OFF"
+                    android.view.Display.STATE_DOZE -> "DOZE"
+                    android.view.Display.STATE_DOZE_SUSPEND -> "DOZE_SUSPEND"
+                    android.view.Display.STATE_UNKNOWN -> "UNKNOWN"
+                    else -> display.state.toString()
+                }
+                val mode = display.mode
+                "Display id=${display.displayId}, name=${display.name}, state=$state, " +
+                    "rotation=${display.rotation}, flags=0x${display.flags.toString(16)}, " +
+                    "mode=${mode?.physicalWidth ?: 0}x${mode?.physicalHeight ?: 0}, valid=${display.isValid}"
+            }.ifBlank { "系统未返回逻辑显示器。" }
+        }.getOrElse { "读取 DisplayManager 失败：${it.javaClass.simpleName}: ${it.message}" }
+    }
+
     /**
      * Read the authoritative orientation consumed by InputDispatcher for Display 0.
      * Samsung can report Display.rotation=0 while its active input viewport is ROTATION_90.
@@ -137,6 +160,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val inputDump = runCommand("/system/bin/dumpsys", "input")
         val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
         val displayDump = runCommand("/system/bin/dumpsys", "display")
+        val deviceStates = runCommand("/system/bin/cmd", "device_state", "print-states")
+        val currentDeviceState = runCommand("/system/bin/cmd", "device_state", "print-state")
+        val deviceStateDump = runCommand("/system/bin/dumpsys", "device_state")
+        val surfaceDisplays = runCommand("/system/bin/dumpsys", "SurfaceFlinger", "--display-id")
         fun relevant(source: String, patterns: List<String>, limit: Int = 10): String {
             val found = source.lineSequence().filter { line -> patterns.any { line.contains(it, ignoreCase = true) } }.take(limit).joinToString("\n").take(1800)
             return found.ifBlank { "未检索到相关字段" }
@@ -166,6 +193,16 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine(relevant(windowDump, listOf("Display #0", "mCurrentFocus", "mFocusedApp", "mInputMethodTarget"), 12))
             appendLine("--- display 0 state ---")
             appendLine(relevant(displayDump, listOf("DisplayDeviceInfo", "mDisplayId=0", "Display 0", "state=ON", "mState=ON"), 10))
+            appendLine("--- Device State supported states ---")
+            appendLine(deviceStates.take(5000))
+            appendLine("--- Device State current ---")
+            appendLine(currentDeviceState.take(1500))
+            appendLine("--- Device State Manager ---")
+            appendLine(deviceStateDump.take(5000))
+            appendLine("--- DisplayManager logical display snapshot ---")
+            appendLine(getDisplayStateSnapshot())
+            appendLine("--- SurfaceFlinger display IDs ---")
+            appendLine(surfaceDisplays.take(3000))
         }
     }
 
