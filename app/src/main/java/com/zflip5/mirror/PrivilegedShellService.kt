@@ -79,7 +79,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val manager = context.getSystemService(DisplayManager::class.java)
             ?: return "DisplayManager 不可用。"
         return runCatching {
-            manager.displays.sortedBy { it.displayId }.joinToString("\\n") { display ->
+            manager.displays.sortedBy { it.displayId }.joinToString("\n") { display ->
                 val state = when (display.state) {
                     android.view.Display.STATE_ON -> "ON"
                     android.view.Display.STATE_OFF -> "OFF"
@@ -324,7 +324,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     removeMirrorSurfaceLocked()
                     return@synchronized "镜像层已创建，但触摸输入进程启动失败：" + lastTouchResult
                 }
-                "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
+                "内屏画面镜像已附加。\n面板模式：${bufferWidth}×${bufferHeight}\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\n外屏承载区：${hostWidth}×${hostHeight}\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
