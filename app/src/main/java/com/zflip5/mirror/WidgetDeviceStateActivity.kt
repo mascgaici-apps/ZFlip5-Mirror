@@ -21,7 +21,7 @@ class WidgetDeviceStateActivity : Activity() {
     private var bound = false
     private var completed = false
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val requestedState by lazy { intent.getStringExtra(EXTRA_STATE)?.toIntOrNull() ?: -1 }
+    private val requestedState by lazy { intent.getIntExtra(EXTRA_STATE, INVALID_STATE) }
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -164,6 +164,7 @@ class WidgetDeviceStateActivity : Activity() {
         const val EXTRA_STATE = "device_state"
         const val STATE_CLOSED = 0
         const val STATE_OPENED = 3
+        private const val INVALID_STATE = -1
         private const val REQUEST_CODE = 4210
         private const val USER_SERVICE_VERSION = 32
     }
