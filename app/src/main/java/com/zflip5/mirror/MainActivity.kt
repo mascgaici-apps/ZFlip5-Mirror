@@ -41,6 +41,7 @@ class MainActivity : Activity() {
     private var remote: IPrivilegedShell? = null
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
+    private var widgetSettingsOnly = false
     private var accessibilityWaitAttempts = 0
     private val accessibilityMonitor = object : Runnable {
         override fun run() {
@@ -136,6 +137,7 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installCrashRecorder()
         super.onCreate(savedInstanceState)
+        widgetSettingsOnly = intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_SETTINGS
         status = TextView(this).apply {
             textSize = 16f
             setTextIsSelectable(true)
@@ -178,6 +180,10 @@ class MainActivity : Activity() {
             runCatching { crashFile.delete() }
         }
 
+        if (widgetSettingsOnly) {
+            showStatus("Z Flip5 Mirror 设置与诊断入口\n\n这里可以查看触摸诊断、无障碍状态和现有运行选项。")
+            return
+        }
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
@@ -186,7 +192,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!::status.isInitialized || dialogShowing) return
+        if (!::status.isInitialized || dialogShowing || widgetSettingsOnly) return
         // Returning from Android's Accessibility page re-checks the real system state.
         beginPermissionFlow()
         mainHandler.removeCallbacks(accessibilityMonitor)

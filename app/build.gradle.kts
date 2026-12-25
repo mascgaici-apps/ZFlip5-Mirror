@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 90
-        versionName = "1.5.50-accessibility-lifecycle-stability"
+        versionCode = 99
+        versionName = "1.5.59-widget-state-action-fallback"
     }
 
     buildFeatures {

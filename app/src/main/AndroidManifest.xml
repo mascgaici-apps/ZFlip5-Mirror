@@ -6,6 +6,24 @@
         android:label="Z Flip5 Mirror"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <receiver
+            android:name=".MirrorControlWidgetProvider"
+            android:label="Z Flip5 Mirror"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/mirror_control_widget_info" />
+            <meta-data
+                android:name="com.samsung.android.appwidget.provider"
+                android:resource="@xml/samsung_mirror_control_widget" />
+        </receiver>
+        <activity
+            android:name=".WidgetDeviceStateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
         <service
             android:name=".MirrorTouchAccessibilityService"
             android:label="@string/mirror_accessibility_service_label"
