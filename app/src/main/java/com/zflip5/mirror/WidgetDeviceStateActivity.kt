@@ -126,12 +126,7 @@ class WidgetDeviceStateActivity : Activity() {
     private fun applyDisplayMode(bridge: IPrivilegedShell): String {
         val selected = target ?: return "无效的屏幕模式请求。"
 
-        // Do not let a screen-only mode silently tear down an active mirror session.
-        val mirrorState = getSharedPreferences(MirrorWidgetState.PREFERENCES, MODE_PRIVATE)
-            .getString(MirrorWidgetState.KEY_STATE, "unknown")
-        if (selected.id != STATE_DUAL && (mirrorState == "running" || mirrorState == "starting")) {
-            return "镜像正在运行或连接中。为保护原有投射镜像，请先停止镜像，再切换为单屏模式。"
-        }
+        // This Activity is screen-mode-only: it never starts, stops, or reconnects mirroring.
 
         val statesResult = bridge.execute("cmd device_state print-states")
         if (!statesResult.startsWith("exit=0")) return "读取设备支持状态失败：$statesResult"
