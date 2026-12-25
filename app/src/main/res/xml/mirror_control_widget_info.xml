@@ -4,5 +4,6 @@
     android:initialLayout="@layout/widget_mirror_control"
     android:minWidth="352dp"
     android:minHeight="339dp"
+    android:updatePeriodMillis="1800000"
     android:resizeMode="horizontal|vertical"
     android:widgetCategory="keyguard" />
