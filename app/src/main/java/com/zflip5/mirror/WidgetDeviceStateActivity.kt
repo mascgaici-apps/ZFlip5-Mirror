@@ -137,9 +137,9 @@ class WidgetDeviceStateActivity : Activity() {
         }
         // Android 15/16 normally prints a decorated DeviceState line, not a bare ID.
         // Accept both the decorated form and a plain numeric response.
-        val actual = Regex("""identifier=(\\d+)""").find(actualResult)?.groupValues?.get(1)
-            ?: actualResult.substringAfter("exit=0\\n", "").trim()
-                .lineSequence().firstOrNull()?.takeIf { it.matches(Regex("""\\d+""")) }
+        val actual = Regex("identifier=(\\d+)").find(actualResult)?.groupValues?.get(1)
+            ?: actualResult.substringAfter("exit=0\n", "").trim()
+                .lineSequence().firstOrNull()?.takeIf { it.toIntOrNull() != null }
         if (actual != discoveredId.toString()) {
             return "系统没有确认目标状态。请求=$expectedName($discoveredId)，当前=${actual ?: "未知"}。系统读回内容：${actualResult.take(500)}"
         }
