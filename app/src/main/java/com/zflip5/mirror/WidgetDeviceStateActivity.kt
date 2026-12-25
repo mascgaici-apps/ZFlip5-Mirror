@@ -3,25 +3,37 @@ package com.zflip5.mirror
 import android.app.Activity
 import android.content.ComponentName
 import android.content.ServiceConnection
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.content.pm.PackageManager
 import android.view.Gravity
 import android.widget.TextView
 import android.widget.Toast
 import rikka.shizuku.Shizuku
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Applies an explicit folded/unfolded device-state override from the Flex Window widget. */
+/** Applies a user-selected screen mode without changing the mirror implementation. */
 class WidgetDeviceStateActivity : Activity() {
     private lateinit var status: TextView
     private val binding = AtomicBoolean(false)
     private var bound = false
     private var completed = false
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val requestedState by lazy { intent.getStringExtra(EXTRA_STATE)?.toIntOrNull() ?: -1 }
+    private val requestedState by lazy {
+        intent.getIntExtra(EXTRA_STATE, INVALID_STATE)
+    }
+
+    private data class Target(val id: Int, val name: String, val label: String)
+
+    private val target: Target?
+        get() = when (requestedState) {
+            STATE_INNER_ONLY -> Target(STATE_INNER_ONLY, "OPENED", "仅内屏")
+            STATE_OUTER_ONLY -> Target(STATE_OUTER_ONLY, "TENT", "仅外屏")
+            STATE_DUAL -> Target(STATE_DUAL, "CONCURRENT_INNER_DEFAULT", "双屏")
+            else -> null
+        }
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -38,12 +50,12 @@ class WidgetDeviceStateActivity : Activity() {
             val bridge = IPrivilegedShell.Stub.asInterface(service)
             val uid = runCatching { bridge.getUid() }.getOrDefault(-1)
             if (uid != 2000 && uid != 0) {
-                finishWith("Shizuku 服务身份异常（UID=$uid），未执行状态切换。", false)
+                finishWith("Shizuku 服务身份异常（UID=$uid），未执行屏幕模式切换。", false)
                 return
             }
             Thread {
-                val result = runCatching { applyDeviceState(bridge) }
-                    .getOrElse { "状态切换失败：${it.javaClass.simpleName}: ${it.message}" }
+                val result = runCatching { applyDisplayMode(bridge) }
+                    .getOrElse { "屏幕模式切换失败：${it.javaClass.simpleName}: ${it.message}" }
                 runOnUiThread { finishWith(result, result.startsWith("成功：")) }
             }.start()
         }
@@ -51,7 +63,7 @@ class WidgetDeviceStateActivity : Activity() {
         override fun onServiceDisconnected(name: ComponentName) {
             binding.set(false)
             bound = false
-            if (!completed) finishWith("Shizuku 显示控制服务已断开，未确认状态切换。", false)
+            if (!completed) finishWith("Shizuku 显示控制服务已断开，未确认屏幕模式。", false)
         }
     }
 
@@ -64,7 +76,7 @@ class WidgetDeviceStateActivity : Activity() {
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
         if (requestCode == REQUEST_CODE) {
             if (grantResult == PackageManager.PERMISSION_GRANTED) bindShell()
-            else finishWith("未获得 Shizuku 授权，没有改变设备状态。", false)
+            else finishWith("未获得 Shizuku 授权，没有改变屏幕状态。", false)
         }
     }
 
@@ -74,15 +86,11 @@ class WidgetDeviceStateActivity : Activity() {
             gravity = Gravity.CENTER
             textSize = 16f
             setPadding(28, 28, 28, 28)
-            text = when (requestedState) {
-                STATE_OPENED -> "正在请求系统识别为展开状态……"
-                STATE_CLOSED -> "正在请求系统识别为折叠状态……"
-                else -> "无效的设备状态请求。"
-            }
+            text = target?.let { "正在切换到${it.label}模式……" } ?: "无效的屏幕模式请求。"
         }
         setContentView(status)
-        if (requestedState != STATE_OPENED && requestedState != STATE_CLOSED) {
-            finishWith("无效的设备状态请求。", false)
+        if (target == null) {
+            finishWith("无效的屏幕模式请求。", false)
             return
         }
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
@@ -115,32 +123,41 @@ class WidgetDeviceStateActivity : Activity() {
             }
     }
 
-    private fun applyDeviceState(bridge: IPrivilegedShell): String {
+    private fun applyDisplayMode(bridge: IPrivilegedShell): String {
+        val selected = target ?: return "无效的屏幕模式请求。"
+
+        // Do not let a screen-only mode silently tear down an active mirror session.
+        val mirrorState = getSharedPreferences(MirrorWidgetState.PREFERENCES, MODE_PRIVATE)
+            .getString(MirrorWidgetState.KEY_STATE, "unknown")
+        if (selected.id != STATE_DUAL && (mirrorState == "running" || mirrorState == "starting")) {
+            return "镜像正在运行或连接中。为保护原有投射镜像，请先停止镜像，再切换为单屏模式。"
+        }
+
         val statesResult = bridge.execute("cmd device_state print-states")
         if (!statesResult.startsWith("exit=0")) return "读取设备支持状态失败：$statesResult"
         val states = Regex("identifier=(\\d+), name='([^']+)'")
             .findAll(statesResult.substringAfter('\n', ""))
             .associate { it.groupValues[2] to it.groupValues[1].toInt() }
-        val expectedName = if (requestedState == STATE_OPENED) "OPENED" else "CLOSED"
-        val expectedId = if (requestedState == STATE_OPENED) STATE_OPENED else STATE_CLOSED
-        val discoveredId = states[expectedName]
-            ?: return "当前系统没有公开 $expectedName 设备状态，未执行切换。"
-        if (discoveredId != expectedId) {
-            return "设备状态编号与已验证的 Z Flip5 不一致（$expectedName=$discoveredId），为避免误切换已停止。"
+        val discoveredId = states[selected.name]
+            ?: return "当前系统没有公开 ${selected.name} 状态，未执行切换。"
+        if (discoveredId != selected.id) {
+            return "设备状态编号与 Z Flip5 已知映射不一致（${selected.name}=${discoveredId}），为避免误切换已停止。"
         }
-        val commandResult = bridge.execute("cmd device_state state $discoveredId")
-        if (!commandResult.startsWith("exit=0")) return "系统拒绝切换设备状态：$commandResult"
+
+        val commandResult = bridge.execute("cmd device_state state ${selected.id}")
+        if (!commandResult.startsWith("exit=0")) return "系统拒绝切换屏幕模式：$commandResult"
         Thread.sleep(900)
         val actualResult = bridge.execute("cmd device_state print-state")
-        val actual = actualResult.substringAfter("exit=0\n", "").trim().lineSequence().firstOrNull()
-        if (actual != discoveredId.toString()) {
-            return "系统没有确认目标状态。请求=$expectedName($discoveredId)，当前=${actual ?: "未知"}。可能被三星系统策略拒绝。"
+        if (!actualResult.startsWith("exit=0")) {
+            return "模式请求已发送，但读取系统当前状态失败：$actualResult"
         }
-        return if (requestedState == STATE_OPENED) {
-            "成功：系统当前识别为展开状态（实体铰链不会移动）。"
-        } else {
-            "成功：系统当前识别为折叠状态（实体铰链不会移动）。"
+        val actual = Regex("identifier=(\\d+)").find(actualResult)?.groupValues?.get(1)
+            ?: actualResult.substringAfter("exit=0\\n", "").trim()
+                .lineSequence().firstOrNull()?.takeIf { it.toIntOrNull() != null }
+        if (actual != selected.id.toString()) {
+            return "系统没有确认目标模式。请求=${selected.name}(${selected.id})，当前=${actual ?: "未知"}。系统读回：${actualResult.take(500)}"
         }
+        return "成功：已切换为${selected.label}模式。"
     }
 
     private fun finishWith(message: String, success: Boolean) {
@@ -162,9 +179,11 @@ class WidgetDeviceStateActivity : Activity() {
 
     companion object {
         const val EXTRA_STATE = "device_state"
-        const val STATE_CLOSED = 0
-        const val STATE_OPENED = 3
+        const val STATE_OUTER_ONLY = 1
+        const val STATE_INNER_ONLY = 3
+        const val STATE_DUAL = 4
+        private const val INVALID_STATE = -1
         private const val REQUEST_CODE = 4210
-        private const val USER_SERVICE_VERSION = 32
+        private const val USER_SERVICE_VERSION = 33
     }
 }
