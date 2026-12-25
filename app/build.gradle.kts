@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 95
-        versionName = "1.5.55-flex-window-widget-display-fix"
+        versionCode = 100
+        versionName = "1.5.60-display-mode-controls"
     }
 
     buildFeatures {
