@@ -92,6 +92,7 @@ class CoverMirrorActivity : Activity() {
             scheduleAttach()
         }
         override fun onServiceDisconnected(name: ComponentName) {
+            MirrorWidgetState.publish(this@CoverMirrorActivity, "starting")
             remote = null
             bindingRequested = false
             attached = false
@@ -103,6 +104,7 @@ class CoverMirrorActivity : Activity() {
     private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { ensureBound() } }
     private val binderDead = Shizuku.OnBinderDeadListener {
         runOnUiThread {
+            MirrorWidgetState.publish(this@CoverMirrorActivity, "starting")
             remote = null
             bindingRequested = false
             attached = false
@@ -118,6 +120,7 @@ class CoverMirrorActivity : Activity() {
             finishAndRemoveTask()
             return
         }
+        MirrorWidgetState.publish(this, "starting")
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
         Shizuku.addBinderReceivedListenerSticky(binderReceived)
@@ -205,6 +208,7 @@ class CoverMirrorActivity : Activity() {
         // Always detach on Activity destruction, including system recreation and
         // display/task teardown. Otherwise a SurfaceControl child can outlive its host.
         detachQuietly()
+        MirrorWidgetState.publish(this, if (isFinishing) "stopped" else "starting")
         if (isFinishing) {
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
@@ -264,6 +268,7 @@ class CoverMirrorActivity : Activity() {
                 if (!attached) scheduleAttach()
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                MirrorWidgetState.publish(this@CoverMirrorActivity, "starting")
                 surfaceReady = false
                 attached = false
                 detachQuietly()
@@ -550,18 +555,22 @@ class CoverMirrorActivity : Activity() {
             if (result.startsWith("内屏画面镜像已附加")) {
                 if (initializeDisplayTransform(bridge)) {
                     attached = true
+                    MirrorWidgetState.publish(this, "running")
                     retries = 0
                     statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
                 } else {
+                    MirrorWidgetState.publish(this, "starting")
                     attached = false
                     detachQuietly()
                     retryAttachLater("镜像已创建，但显示/触控变换未能同步，正在重建。")
                 }
             } else {
+                MirrorWidgetState.publish(this, "starting")
                 attached = false
                 retryAttachLater()
             }
         } catch (t: Throwable) {
+            MirrorWidgetState.publish(this, "starting")
             attached = false
             updateStatus("画面附加失败：${t.javaClass.simpleName}: ${t.message}")
             retryAttachLater()
