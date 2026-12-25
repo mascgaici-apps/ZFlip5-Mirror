@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center_horizontal"
+    android:paddingStart="14dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="10dp"
+    android:background="#17191F">
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Z Flip5 Mirror"
+        android:textColor="#F4F5F8"
+        android:textSize="18sp"
+        android:textStyle="bold"
+        android:paddingBottom="2dp" />
+
+    <TextView
+        android:id="@+id/widget_mirror_status"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:text="正在读取镜像状态……"
+        android:textColor="#B8C0CE"
+        android:textSize="13sp"
+        android:maxLines="2"
+        android:paddingTop="4dp"
+        android:paddingBottom="6dp" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:orientation="horizontal"
+        android:gravity="center"
+        android:layout_marginBottom="7dp">
+        <TextView
+            android:id="@+id/widget_mirror_start"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#315CBA"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="▶  启动镜像"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold"
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/widget_mirror_settings"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="7dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#303640"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="⚙  软件设置"
+            android:textColor="#F4F5F8"
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/widget_mirror_system_settings"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="7dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#303640"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="☷  系统设置"
+            android:textColor="#F4F5F8"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="50dp"
+        android:orientation="horizontal"
+        android:gravity="center">
+        <TextView
+            android:id="@+id/widget_mirror_inner_only"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#303640"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="▣  仅内屏"
+            android:textColor="#F4F5F8"
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/widget_mirror_outer_only"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="7dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#303640"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="▢  仅外屏"
+            android:textColor="#F4F5F8"
+            android:textSize="12sp" />
+        <TextView
+            android:id="@+id/widget_mirror_dual"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="7dp"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:background="#303640"
+            android:clickable="true"
+            android:focusable="true"
+            android:text="▣▢  双屏"
+            android:textColor="#F4F5F8"
+            android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>
