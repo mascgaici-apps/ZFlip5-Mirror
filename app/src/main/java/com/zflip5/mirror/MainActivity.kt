@@ -466,7 +466,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.62-explicit-mirror-start"
+        private const val APP_VERSION = "1.5.64-display-controls-ui"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
