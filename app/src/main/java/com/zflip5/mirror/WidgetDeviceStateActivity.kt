@@ -182,7 +182,7 @@ class WidgetDeviceStateActivity : Activity() {
         Shizuku.removeBinderReceivedListener(binderReceivedListener)
         Shizuku.removeBinderDeadListener(binderDeadListener)
         Shizuku.removeRequestPermissionResultListener(permissionListener)
-        if (bound || binding.get()) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+        if (bound || binding.get()) runCatching { Shizuku.unbindUserService(userServiceArgs, connection, false) }
         binding.set(false)
         super.onDestroy()
     }
