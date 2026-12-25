@@ -119,7 +119,7 @@ class WidgetDeviceStateActivity : Activity() {
         val statesResult = bridge.execute("cmd device_state print-states")
         if (!statesResult.startsWith("exit=0")) return "读取设备支持状态失败：$statesResult"
         val states = Regex("identifier=(\\d+), name='([^']+)'")
-            .findAll(statesResult.substringAfter('\\n', ""))
+            .findAll(statesResult.substringAfter('\n', ""))
             .associate { it.groupValues[2] to it.groupValues[1].toInt() }
         val expectedName = if (requestedState == STATE_OPENED) "OPENED" else "CLOSED"
         val expectedId = if (requestedState == STATE_OPENED) STATE_OPENED else STATE_CLOSED
@@ -132,7 +132,7 @@ class WidgetDeviceStateActivity : Activity() {
         if (!commandResult.startsWith("exit=0")) return "系统拒绝切换设备状态：$commandResult"
         Thread.sleep(900)
         val actualResult = bridge.execute("cmd device_state print-state")
-        val actual = actualResult.substringAfter("exit=0\\n", "").trim().lineSequence().firstOrNull()
+        val actual = actualResult.substringAfter("exit=0\n", "").trim().lineSequence().firstOrNull()
         if (actual != discoveredId.toString()) {
             return "系统没有确认目标状态。请求=$expectedName($discoveredId)，当前=${actual ?: "未知"}。可能被三星系统策略拒绝。"
         }
