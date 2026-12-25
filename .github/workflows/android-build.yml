@@ -1,4 +1,5 @@
 name: Android signed build
+# Rebuild after shared Shizuku daemon lifecycle protection update.
 # Keep SurfaceControl mirroring; validate touch timing, per-orientation anchors, and single-owner mirror teardown.
 
 on:
