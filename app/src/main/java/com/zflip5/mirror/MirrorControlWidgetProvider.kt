@@ -46,6 +46,12 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
             }
             val systemSettingsIntent = Intent(Settings.ACTION_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val forceOpenIntent = Intent(context, WidgetDeviceStateActivity::class.java)
+                .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, WidgetDeviceStateActivity.STATE_OPENED)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val forceClosedIntent = Intent(context, WidgetDeviceStateActivity::class.java)
+                .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, WidgetDeviceStateActivity.STATE_CLOSED)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
             val startPending = PendingIntent.getActivity(context, 7101, startIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
@@ -53,12 +59,18 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val systemSettingsPending = PendingIntent.getActivity(context, 7103, systemSettingsIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val forceOpenPending = PendingIntent.getActivity(context, 7104, forceOpenIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val forceClosedPending = PendingIntent.getActivity(context, 7105, forceClosedIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
             val views = RemoteViews(context.packageName, R.layout.widget_mirror_control).apply {
                 setTextViewText(R.id.widget_mirror_status, label)
                 setOnClickPendingIntent(R.id.widget_mirror_start, startPending)
                 setOnClickPendingIntent(R.id.widget_mirror_settings, settingsPending)
                 setOnClickPendingIntent(R.id.widget_mirror_system_settings, systemSettingsPending)
+                setOnClickPendingIntent(R.id.widget_mirror_force_open, forceOpenPending)
+                setOnClickPendingIntent(R.id.widget_mirror_force_closed, forceClosedPending)
             }
             manager.updateAppWidget(widgetId, views)
         }
