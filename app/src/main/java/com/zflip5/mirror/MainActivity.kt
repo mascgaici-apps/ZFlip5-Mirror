@@ -255,7 +255,7 @@ class MainActivity : Activity() {
         Shizuku.removeRequestPermissionResultListener(permissionListener)
         mainHandler.removeCallbacksAndMessages(null)
         if (isFinishing && (binding.get() || remote != null)) {
-            runCatching { Shizuku.unbindUserService(userServiceArgs, connection, true) }
+            runCatching { Shizuku.unbindUserService(userServiceArgs, connection, false) }
             binding.set(false)
         }
         super.onDestroy()
