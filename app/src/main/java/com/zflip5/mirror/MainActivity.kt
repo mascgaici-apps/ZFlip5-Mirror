@@ -200,7 +200,7 @@ class MainActivity : Activity() {
         }
 
         if (widgetSettingsOnly) {
-            showStatus("Z Flip5 Mirror 设置与诊断入口\\n\\n这里可以查看触摸诊断、无障碍状态和现有运行选项。")
+            showStatus("Z Flip5 Mirror 设置与诊断入口\n\n这里可以查看触摸诊断、无障碍状态和现有运行选项。")
             return
         }
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
