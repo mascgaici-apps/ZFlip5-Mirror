@@ -148,8 +148,8 @@ class WidgetDeviceStateActivity : Activity() {
         val actual = Regex("identifier=(\\d+)").find(actualResult)?.groupValues?.get(1)
             ?: actualResult.lineSequence().drop(1).firstOrNull()?.trim()
                 ?.takeIf { it.toIntOrNull() != null }
-        if (actual != selected.id.toString()) {
-            return "系统没有确认目标模式。请求=${selected.name}(${selected.id})，当前=${actual ?: "未知"}。系统读回：${actualResult.take(500)}"
+        if (actual != discoveredId.toString()) {
+            return "系统没有确认目标模式。请求=${selected.name}(${discoveredId})，当前=${actual ?: "未知"}。系统读回：${actualResult.take(500)}"
         }
         return "成功：已切换为${selected.label}模式。"
     }
