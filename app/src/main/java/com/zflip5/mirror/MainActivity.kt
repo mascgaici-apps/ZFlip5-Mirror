@@ -3,22 +3,27 @@ package com.zflip5.mirror
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.provider.Settings
+import android.view.Display
 import android.view.Gravity
 import android.view.accessibility.AccessibilityManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import rikka.shizuku.Shizuku
 import java.io.File
 import java.io.PrintWriter
@@ -39,6 +44,7 @@ class MainActivity : Activity() {
     private val permissionRequesting = AtomicBoolean(false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
+    private var lastDiagnosticsReport: String = ""
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
     private var accessibilityWaitAttempts = 0
@@ -134,21 +140,58 @@ class MainActivity : Activity() {
             text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
         }
         val diagnosticsButton = Button(this).apply {
-            text = "读取触摸诊断报告"
+            text = "读取诊断报告（无需 Shizuku）"
             setOnClickListener {
                 val bridge = remote
-                if (bridge == null) {
-                    showStatus("触摸诊断暂不可用：Shizuku 显示控制服务未连接。")
+                val localReport = buildLocalDiagnosticsReport()
+                text = "正在整理诊断……"
+                isEnabled = false
+                Thread {
+                    val enhanced = if (bridge != null) {
+                        runCatching { bridge.getTouchDiagnostics() }
+                            .fold(
+                                { "\n\n=== Shizuku 增强诊断 ===\n$it" },
+                                { "\n\n=== Shizuku 增强诊断读取失败 ===\n${it.javaClass.simpleName}: ${it.message}" }
+                            )
+                    } else {
+                        "\n\n=== Shizuku 增强诊断 ===\n未获取：UserService 当前未连接。基础诊断已正常生成；请检查报告中的 Binder 和授权状态。"
+                    }
+                    val report = localReport + enhanced
+                    runOnUiThread {
+                        lastDiagnosticsReport = report
+                        status.text = report
+                        text = "重新读取诊断报告"
+                        isEnabled = true
+                        copyButton.isEnabled = true
+                        shareButton.isEnabled = true
+                    }
+                }.start()
+            }
+        }
+        val copyButton = Button(this).apply {
+            text = "复制诊断报告"
+            isEnabled = false
+            setOnClickListener {
+                if (lastDiagnosticsReport.isBlank()) {
+                    Toast.makeText(this@MainActivity, "请先读取诊断报告", Toast.LENGTH_SHORT).show()
                 } else {
-                    text = "正在读取……"
-                    Thread {
-                        val report = runCatching { bridge.getTouchDiagnostics() }
-                            .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
-                        runOnUiThread {
-                            status.text = report
-                            text = "读取触摸诊断报告"
-                        }
-                    }.start()
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Z Flip5 Mirror diagnostics", lastDiagnosticsReport))
+                    Toast.makeText(this@MainActivity, "诊断报告已复制，可以粘贴发送", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val shareButton = Button(this).apply {
+            text = "分享诊断报告"
+            isEnabled = false
+            setOnClickListener {
+                if (lastDiagnosticsReport.isNotBlank()) {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Z Flip5 Mirror 诊断报告")
+                        putExtra(Intent.EXTRA_TEXT, lastDiagnosticsReport)
+                    }
+                    startActivity(Intent.createChooser(send, "发送诊断报告"))
                 }
             }
         }
@@ -156,6 +199,8 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
+            addView(copyButton, LinearLayout.LayoutParams(-1, -2))
+            addView(shareButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(ScrollView(this).apply { addView(content) })
@@ -327,6 +372,76 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun buildLocalDiagnosticsReport(): String {
+        val accessibilityManager = getSystemService(ACCESSIBILITY_SERVICE) as? AccessibilityManager
+        val installed = runCatching { isAccessibilityServiceInstalled() }.getOrDefault(false)
+        val enabled = runCatching { isAccessibilityServiceEnabled() }.getOrDefault(false)
+        val connected = runCatching { MirrorTouchAccessibilityService.isConnected() }.getOrDefault(false)
+        val binderAlive = runCatching { Shizuku.pingBinder() }.getOrDefault(false)
+        val permission = if (!binderAlive) {
+            "无法检查（Shizuku Binder 不可用）"
+        } else {
+            runCatching {
+                if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) "已授权" else "未授权"
+            }.getOrElse { "检查失败：${it.javaClass.simpleName}: ${it.message}" }
+        }
+        val userService = when {
+            remote == null -> "未连接"
+            runCatching { remote?.asBinder()?.isBinderAlive == true }.getOrDefault(false) -> "已连接且 Binder 存活"
+            else -> "对象存在但 Binder 已死亡"
+        }
+        val oneUi = runCatching {
+            val type = Class.forName("android.os.SystemProperties")
+            type.getMethod("get", String::class.java).invoke(null, "ro.build.version.oneui") as? String
+        }.getOrNull().orEmpty().ifBlank { "系统未公开该属性" }
+        val displays = runCatching {
+            val manager = getSystemService(DisplayManager::class.java)
+            manager?.displays?.joinToString("\n") { display ->
+                val state = when (display.state) {
+                    Display.STATE_ON -> "ON"
+                    Display.STATE_OFF -> "OFF"
+                    Display.STATE_DOZE -> "DOZE"
+                    Display.STATE_DOZE_SUSPEND -> "DOZE_SUSPEND"
+                    Display.STATE_UNKNOWN -> "UNKNOWN"
+                    else -> display.state.toString()
+                }
+                val mode = display.mode
+                "Display id=${display.displayId}, name=${display.name}, state=$state, rotation=${display.rotation}, " +
+                    "valid=${display.isValid}, flags=0x${display.flags.toString(16)}, " +
+                    "mode=${mode?.physicalWidth ?: 0}x${mode?.physicalHeight ?: 0}"
+            }.orEmpty().ifBlank { "系统未返回显示器列表" }
+        }.getOrElse { "读取显示器列表失败：${it.javaClass.simpleName}: ${it.message}" }
+        val packageVersion = runCatching {
+            val info = packageManager.getPackageInfo(packageName, 0)
+            "${info.versionName} (versionCode=${if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()})"
+        }.getOrElse { "读取失败：${it.message}" }
+        return buildString {
+            appendLine("ZFlip5-Mirror 本地基础诊断")
+            appendLine("时间：${SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())}")
+            appendLine("应用版本：$packageVersion")
+            appendLine("设备：${Build.MANUFACTURER} ${Build.MODEL}")
+            appendLine("Android：${Build.VERSION.RELEASE} / API ${Build.VERSION.SDK_INT}")
+            appendLine("One UI 属性：$oneUi")
+            appendLine("Build ID：${Build.ID}")
+            appendLine("Build fingerprint：${Build.FINGERPRINT}")
+            appendLine("--- 无障碍服务 ---")
+            appendLine("服务已安装：$installed")
+            appendLine("系统开关已开启：$enabled")
+            appendLine("服务进程已连接：$connected")
+            appendLine("系统已安装无障碍服务数：${runCatching { accessibilityManager?.installedAccessibilityServiceList?.size ?: -1 }.getOrDefault(-1)}")
+            appendLine("--- Shizuku 状态（分项）---")
+            appendLine("Binder 存活：$binderAlive")
+            appendLine("应用授权：$permission")
+            appendLine("UserService：$userService")
+            appendLine("当前应用进程 PID：${android.os.Process.myPid()} UID：${android.os.Process.myUid()}")
+            appendLine("正在绑定 UserService：${binding.get()}")
+            appendLine("--- 当前显示器（系统公开信息）---")
+            appendLine(displays)
+            appendLine("--- 说明 ---")
+            appendLine("本报告不依赖 Shizuku；显示器状态为 Android DisplayManager 可见信息，不将其单独等同于物理内外屏模式。")
+        }
+    }
+
     private fun installCrashRecorder() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
@@ -354,7 +469,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.39-stability-restore"
+        private const val APP_VERSION = "1.5.65-display-mode-diagnostics"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
