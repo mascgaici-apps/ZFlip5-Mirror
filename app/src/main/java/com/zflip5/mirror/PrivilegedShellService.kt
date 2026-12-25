@@ -693,7 +693,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     private fun isAllowedCommand(command: String): Boolean =
         command == "id" || command == "dumpsys display" ||
         command == "dumpsys SurfaceFlinger --display-id" ||
-        command == "cmd device_state print-states" || command == "cmd device_state state" ||
+        command == "cmd device_state print-states" || command == "cmd device_state print-state" ||
+        command == "cmd device_state state" || command == "cmd device_state state 0" ||
+        command == "cmd device_state state 3" ||
         command == "cmd display help"
 
     companion object {
