@@ -6,6 +6,7 @@ interface IPrivilegedShell {
     String execute(String command);
     int getUid();
     String getTouchStatus();
+    String getDisplayStateSnapshot();
     String getTouchDiagnostics();
     int getInputViewportOrientation();
     int[] getInputViewportGeometry();
