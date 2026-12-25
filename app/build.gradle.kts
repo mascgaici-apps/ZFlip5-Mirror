@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 89
-        versionName = "1.5.49-wireless-recovery-one-switch"
+        versionCode = 90
+        versionName = "1.5.50-flex-window-widget"
     }
 
     buildFeatures {
