@@ -25,13 +25,13 @@ class WidgetDeviceStateActivity : Activity() {
         intent.getIntExtra(EXTRA_STATE, INVALID_STATE)
     }
 
-    private data class Target(val id: Int, val name: String, val label: String)
+    private data class Target(val name: String, val label: String)
 
     private val target: Target?
         get() = when (requestedState) {
-            STATE_INNER_ONLY -> Target(STATE_INNER_ONLY, "OPENED", "仅内屏")
-            STATE_OUTER_ONLY -> Target(STATE_OUTER_ONLY, "CLOSED", "仅外屏")
-            STATE_DUAL -> Target(STATE_DUAL, "CONCURRENT_INNER_DEFAULT", "双屏")
+            STATE_INNER_ONLY -> Target("OPENED", "仅内屏")
+            STATE_OUTER_ONLY -> Target("CLOSED", "仅外屏")
+            STATE_DUAL -> Target("CONCURRENT_INNER_DEFAULT", "双屏")
             else -> null
         }
 
@@ -135,11 +135,10 @@ class WidgetDeviceStateActivity : Activity() {
             .associate { it.groupValues[2] to it.groupValues[1].toInt() }
         val discoveredId = states[selected.name]
             ?: return "当前系统没有公开 ${selected.name} 状态，未执行切换。"
-        if (discoveredId != selected.id) {
-            return "设备状态编号与 Z Flip5 已知映射不一致（${selected.name}=${discoveredId}），为避免误切换已停止。"
-        }
-
-        val commandResult = bridge.execute("cmd device_state state ${selected.id}")
+        // Samsung firmware assigns device-state identifiers dynamically. Resolve the
+        // identifier by the semantic state name reported by this device; never assume
+        // OPENED/CLOSED/CONCURRENT use the same numeric IDs across One UI releases.
+        val commandResult = bridge.execute("cmd device_state state $discoveredId")
         if (!commandResult.startsWith("exit=0")) return "系统拒绝切换屏幕模式：$commandResult"
         Thread.sleep(900)
         val actualResult = bridge.execute("cmd device_state print-state")
