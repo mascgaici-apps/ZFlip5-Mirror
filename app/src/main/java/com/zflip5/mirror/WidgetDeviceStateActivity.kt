@@ -132,9 +132,16 @@ class WidgetDeviceStateActivity : Activity() {
         if (!commandResult.startsWith("exit=0")) return "系统拒绝切换设备状态：$commandResult"
         Thread.sleep(900)
         val actualResult = bridge.execute("cmd device_state print-state")
-        val actual = actualResult.substringAfter("exit=0\n", "").trim().lineSequence().firstOrNull()
+        if (!actualResult.startsWith("exit=0")) {
+            return "状态请求已发送，但读取系统当前状态失败：$actualResult"
+        }
+        // Android 15/16 normally prints a decorated DeviceState line, not a bare ID.
+        // Accept both the decorated form and a plain numeric response.
+        val actual = Regex("""identifier=(\\d+)""").find(actualResult)?.groupValues?.get(1)
+            ?: actualResult.substringAfter("exit=0\\n", "").trim()
+                .lineSequence().firstOrNull()?.takeIf { it.matches(Regex("""\\d+""")) }
         if (actual != discoveredId.toString()) {
-            return "系统没有确认目标状态。请求=$expectedName($discoveredId)，当前=${actual ?: "未知"}。可能被三星系统策略拒绝。"
+            return "系统没有确认目标状态。请求=$expectedName($discoveredId)，当前=${actual ?: "未知"}。系统读回内容：${actualResult.take(500)}"
         }
         return if (requestedState == STATE_OPENED) {
             "成功：系统当前识别为展开状态（实体铰链不会移动）。"
