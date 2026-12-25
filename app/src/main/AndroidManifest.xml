@@ -20,6 +20,10 @@
                 android:name="com.samsung.android.appwidget.provider"
                 android:resource="@xml/samsung_mirror_control_widget" />
         </receiver>
+        <activity
+            android:name=".WidgetDeviceStateActivity"
+            android:exported="false"
+            android:excludeFromRecents="true" />
         <service
             android:name=".MirrorTouchAccessibilityService"
             android:label="@string/mirror_accessibility_service_label"
