@@ -30,7 +30,7 @@ class WidgetDeviceStateActivity : Activity() {
     private val target: Target?
         get() = when (requestedState) {
             STATE_INNER_ONLY -> Target(STATE_INNER_ONLY, "OPENED", "仅内屏")
-            STATE_OUTER_ONLY -> Target(STATE_OUTER_ONLY, "TENT", "仅外屏")
+            STATE_OUTER_ONLY -> Target(STATE_OUTER_ONLY, "CLOSED", "仅外屏")
             STATE_DUAL -> Target(STATE_DUAL, "CONCURRENT_INNER_DEFAULT", "双屏")
             else -> null
         }
@@ -179,7 +179,7 @@ class WidgetDeviceStateActivity : Activity() {
 
     companion object {
         const val EXTRA_STATE = "device_state"
-        const val STATE_OUTER_ONLY = 1
+        const val STATE_OUTER_ONLY = 0
         const val STATE_INNER_ONLY = 3
         const val STATE_DUAL = 4
         private const val INVALID_STATE = -1
