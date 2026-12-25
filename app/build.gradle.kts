@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 102
-        versionName = "1.5.62-explicit-mirror-start"
+        versionCode = 103
+        versionName = "1.5.63-dynamic-display-state-id"
     }
 
     buildFeatures {
