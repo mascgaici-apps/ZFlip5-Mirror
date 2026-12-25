@@ -9,7 +9,7 @@ import android.content.Intent
 import android.provider.Settings
 import android.widget.RemoteViews
 
-/** Independent Flex Window controls; actions reuse the existing app entry points. */
+/** Independent Flex Window controls; display modes never enter the mirror rendering pipeline. */
 class MirrorControlWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, appWidgetIds: IntArray) {
         appWidgetIds.forEach { updateWidget(context, manager, it) }
@@ -46,37 +46,52 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
             }
             val systemSettingsIntent = Intent(Settings.ACTION_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val forceOpenIntent = Intent(context, WidgetDeviceStateActivity::class.java)
-                .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, WidgetDeviceStateActivity.STATE_OPENED)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val forceClosedIntent = Intent(context, WidgetDeviceStateActivity::class.java)
-                .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, WidgetDeviceStateActivity.STATE_CLOSED)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
-            val startPending = PendingIntent.getActivity(context, 7101, startIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val settingsPending = PendingIntent.getActivity(context, 7102, settingsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val systemSettingsPending = PendingIntent.getActivity(context, 7103, systemSettingsIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val forceOpenPending = PendingIntent.getActivity(context, 7104, forceOpenIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val forceClosedPending = PendingIntent.getActivity(context, 7105, forceClosedIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val innerOnlyIntent = modeIntent(context, ACTION_MODE_INNER_ONLY, STATE_INNER_ONLY)
+            val outerOnlyIntent = modeIntent(context, ACTION_MODE_OUTER_ONLY, STATE_OUTER_ONLY)
+            val dualIntent = modeIntent(context, ACTION_MODE_DUAL, STATE_DUAL)
+
+            val startPending = pending(context, 7101, startIntent)
+            val settingsPending = pending(context, 7102, settingsIntent)
+            val systemSettingsPending = pending(context, 7103, systemSettingsIntent)
+            val innerOnlyPending = pending(context, 7104, innerOnlyIntent)
+            val outerOnlyPending = pending(context, 7105, outerOnlyIntent)
+            val dualPending = pending(context, 7106, dualIntent)
 
             val views = RemoteViews(context.packageName, R.layout.widget_mirror_control).apply {
                 setTextViewText(R.id.widget_mirror_status, label)
                 setOnClickPendingIntent(R.id.widget_mirror_start, startPending)
                 setOnClickPendingIntent(R.id.widget_mirror_settings, settingsPending)
                 setOnClickPendingIntent(R.id.widget_mirror_system_settings, systemSettingsPending)
-                setOnClickPendingIntent(R.id.widget_mirror_force_open, forceOpenPending)
-                setOnClickPendingIntent(R.id.widget_mirror_force_closed, forceClosedPending)
+                setOnClickPendingIntent(R.id.widget_mirror_inner_only, innerOnlyPending)
+                setOnClickPendingIntent(R.id.widget_mirror_outer_only, outerOnlyPending)
+                setOnClickPendingIntent(R.id.widget_mirror_dual, dualPending)
             }
             manager.updateAppWidget(widgetId, views)
         }
 
+        private fun modeIntent(context: Context, action: String, state: Int) =
+            Intent(context, WidgetDeviceStateActivity::class.java).apply {
+                this.action = action
+                putExtra(WidgetDeviceStateActivity.EXTRA_STATE, state)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+
+        private fun pending(context: Context, requestCode: Int, intent: Intent) =
+            PendingIntent.getActivity(
+                context, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
         const val ACTION_WIDGET_START = "com.zflip5.mirror.widget.START_MIRROR"
         const val ACTION_WIDGET_SETTINGS = "com.zflip5.mirror.widget.OPEN_SETTINGS"
+        const val ACTION_MODE_INNER_ONLY = "com.zflip5.mirror.widget.MODE_INNER_ONLY"
+        const val ACTION_MODE_OUTER_ONLY = "com.zflip5.mirror.widget.MODE_OUTER_ONLY"
+        const val ACTION_MODE_DUAL = "com.zflip5.mirror.widget.MODE_DUAL"
+
+        const val STATE_OUTER_ONLY = 1
+        const val STATE_INNER_ONLY = 3
+        const val STATE_DUAL = 4
     }
 }
 
