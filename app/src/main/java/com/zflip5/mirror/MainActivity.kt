@@ -139,6 +139,33 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
             text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
         }
+        val copyButton = Button(this).apply {
+            text = "复制诊断报告"
+            isEnabled = false
+            setOnClickListener {
+                if (lastDiagnosticsReport.isBlank()) {
+                    Toast.makeText(this@MainActivity, "请先读取诊断报告", Toast.LENGTH_SHORT).show()
+                } else {
+                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                    clipboard.setPrimaryClip(ClipData.newPlainText("Z Flip5 Mirror diagnostics", lastDiagnosticsReport))
+                    Toast.makeText(this@MainActivity, "诊断报告已复制，可以粘贴发送", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+        val shareButton = Button(this).apply {
+            text = "分享诊断报告"
+            isEnabled = false
+            setOnClickListener {
+                if (lastDiagnosticsReport.isNotBlank()) {
+                    val send = Intent(Intent.ACTION_SEND).apply {
+                        type = "text/plain"
+                        putExtra(Intent.EXTRA_SUBJECT, "Z Flip5 Mirror 诊断报告")
+                        putExtra(Intent.EXTRA_TEXT, lastDiagnosticsReport)
+                    }
+                    startActivity(Intent.createChooser(send, "发送诊断报告"))
+                }
+            }
+        }
         val diagnosticsButton = Button(this).apply {
             text = "读取诊断报告（无需 Shizuku）"
             setOnClickListener {
@@ -166,33 +193,6 @@ class MainActivity : Activity() {
                         shareButton.isEnabled = true
                     }
                 }.start()
-            }
-        }
-        val copyButton = Button(this).apply {
-            text = "复制诊断报告"
-            isEnabled = false
-            setOnClickListener {
-                if (lastDiagnosticsReport.isBlank()) {
-                    Toast.makeText(this@MainActivity, "请先读取诊断报告", Toast.LENGTH_SHORT).show()
-                } else {
-                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Z Flip5 Mirror diagnostics", lastDiagnosticsReport))
-                    Toast.makeText(this@MainActivity, "诊断报告已复制，可以粘贴发送", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-        val shareButton = Button(this).apply {
-            text = "分享诊断报告"
-            isEnabled = false
-            setOnClickListener {
-                if (lastDiagnosticsReport.isNotBlank()) {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Z Flip5 Mirror 诊断报告")
-                        putExtra(Intent.EXTRA_TEXT, lastDiagnosticsReport)
-                    }
-                    startActivity(Intent.createChooser(send, "发送诊断报告"))
-                }
             }
         }
         val content = LinearLayout(this).apply {
@@ -413,7 +413,13 @@ class MainActivity : Activity() {
         }.getOrElse { "读取显示器列表失败：${it.javaClass.simpleName}: ${it.message}" }
         val packageVersion = runCatching {
             val info = packageManager.getPackageInfo(packageName, 0)
-            "${info.versionName} (versionCode=${if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else @Suppress("DEPRECATION") info.versionCode.toLong()})"
+            val versionCode = if (Build.VERSION.SDK_INT >= 28) {
+                info.longVersionCode
+            } else {
+                @Suppress("DEPRECATION")
+                info.versionCode.toLong()
+            }
+            "${info.versionName} (versionCode=$versionCode)"
         }.getOrElse { "读取失败：${it.message}" }
         return buildString {
             appendLine("ZFlip5-Mirror 本地基础诊断")
