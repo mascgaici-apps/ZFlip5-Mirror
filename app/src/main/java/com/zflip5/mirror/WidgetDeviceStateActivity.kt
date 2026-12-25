@@ -21,7 +21,15 @@ class WidgetDeviceStateActivity : Activity() {
     private var bound = false
     private var completed = false
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val requestedState by lazy { intent.getIntExtra(EXTRA_STATE, INVALID_STATE) }
+    private val requestedState by lazy {
+        val extra = intent.getIntExtra(EXTRA_STATE, INVALID_STATE)
+        if (extra == STATE_OPENED || extra == STATE_CLOSED) extra
+        else when (intent.action) {
+            ACTION_FORCE_OPEN -> STATE_OPENED
+            ACTION_FORCE_CLOSED -> STATE_CLOSED
+            else -> INVALID_STATE
+        }
+    }
 
     private val userServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
@@ -169,6 +177,8 @@ class WidgetDeviceStateActivity : Activity() {
 
     companion object {
         const val EXTRA_STATE = "device_state"
+        const val ACTION_FORCE_OPEN = "com.zflip5.mirror.widget.FORCE_OPEN"
+        const val ACTION_FORCE_CLOSED = "com.zflip5.mirror.widget.FORCE_CLOSED"
         const val STATE_CLOSED = 0
         const val STATE_OPENED = 3
         private const val INVALID_STATE = -1
