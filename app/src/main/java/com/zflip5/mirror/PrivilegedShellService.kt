@@ -695,8 +695,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         command == "dumpsys SurfaceFlinger --display-id" ||
         command == "cmd device_state print-states" || command == "cmd device_state print-state" ||
         command == "cmd device_state state" || command == "cmd device_state state 0" ||
-        command == "cmd device_state state 3" ||
-        command == "cmd display help"
+        command == "cmd device_state state 1" || command == "cmd device_state state 3" ||
+        command == "cmd device_state state 4" || command == "cmd display help"
 
     companion object {
         private const val SOURCE_DISPLAY_ID = 0
