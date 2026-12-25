@@ -3,7 +3,7 @@ name: Android signed build
 
 on:
   push:
-    branches: [main, fix/accessibility-lifecycle-1.5.45, feature/flex-window-widget-stable-baseline]
+    branches: [main, fix/accessibility-lifecycle-1.5.45, feature/flex-window-widget-stable-baseline, feature/flex-window-widget-force-device-state]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -133,7 +133,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.53-flex-window-widget-system-settings-signed-update-v93
+          name: ZFlip5-Mirror-1.5.54-flex-window-device-state-controls-signed-update-v94
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
