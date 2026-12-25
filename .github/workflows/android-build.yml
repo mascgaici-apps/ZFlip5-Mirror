@@ -72,10 +72,10 @@ jobs:
           EXPECTED="$EXPECTED_SIGNING_CERT_SHA256"
           KEYTOOL="$JAVA_HOME/bin/keytool"
           LIST="$("$KEYTOOL" -list -v -keystore "$SIGNING_KEYSTORE_PATH" -storepass "$SIGNING_STORE_PASSWORD")"
-          ALIASES="$(printf '%s\n' "$LIST" | awk '
+          ALIASES="$(printf '%s\\n' "$LIST" | awk '
             {
               line=$0
-              sub(/^[ \t]+/, "", line)
+              sub(/^[ \\t]+/, "", line)
             }
             line ~ /^Alias name: / { alias=substr(line, index(line, ": ") + 2) }
             line ~ /^Entry type: PrivateKeyEntry/ { if (alias != "") print alias; alias="" }
@@ -85,9 +85,9 @@ jobs:
           while IFS= read -r ALIAS; do
             [ -n "$ALIAS" ] || continue
             CERT_FILE="$RUNNER_TEMP/cert-$MATCH_COUNT.der"
-            "$KEYTOOL" -exportcert -alias "$ALIAS" -keystore "$SIGNING_KEYSTORE_PATH" \
+            "$KEYTOOL" -exportcert -alias "$ALIAS" -keystore "$SIGNING_KEYSTORE_PATH" \\
               -storepass "$SIGNING_STORE_PASSWORD" -file "$CERT_FILE" >/dev/null
-            ACTUAL="$(openssl x509 -inform DER -in "$CERT_FILE" -noout -fingerprint -sha256 \
+            ACTUAL="$(openssl x509 -inform DER -in "$CERT_FILE" -noout -fingerprint -sha256 \\
               | sed 's/^[^=]*=//' | tr -d ':' | tr '[:upper:]' '[:lower:]')"
             echo "Alias '$ALIAS' certificate SHA-256: $ACTUAL"
             if [ "$ACTUAL" = "$EXPECTED" ]; then
@@ -98,7 +98,7 @@ jobs:
           if [ "$MATCH_COUNT" -ne 1 ]; then
             echo "Expected exactly one private key matching the pinned organization certificate; found $MATCH_COUNT."
             echo "Private-key aliases discovered:"
-            printf '%s\n' "$ALIASES"
+            printf '%s\\n' "$ALIASES"
             exit 1
           fi
           echo "SIGNING_KEY_ALIAS=$MATCH" >> "$GITHUB_ENV"
@@ -133,7 +133,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.52-flex-window-widget-status-signed-update-v92
+          name: ZFlip5-Mirror-1.5.53-flex-window-widget-system-settings-signed-update-v93
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
