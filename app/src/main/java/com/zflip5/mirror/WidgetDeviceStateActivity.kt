@@ -152,7 +152,7 @@ class WidgetDeviceStateActivity : Activity() {
             return "模式请求已发送，但读取系统当前状态失败：$actualResult"
         }
         val actual = Regex("identifier=(\\d+)").find(actualResult)?.groupValues?.get(1)
-            ?: actualResult.substringAfter("exit=0\\n", "").trim()
+            ?: actualResult.lineSequence().drop(1).firstOrNull()?.trim()
                 .lineSequence().firstOrNull()?.takeIf { it.toIntOrNull() != null }
         if (actual != selected.id.toString()) {
             return "系统没有确认目标模式。请求=${selected.name}(${selected.id})，当前=${actual ?: "未知"}。系统读回：${actualResult.take(500)}"
