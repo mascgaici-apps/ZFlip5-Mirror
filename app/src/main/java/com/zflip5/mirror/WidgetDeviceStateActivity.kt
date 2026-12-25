@@ -88,7 +88,7 @@ class WidgetDeviceStateActivity : Activity() {
             gravity = Gravity.CENTER
             textSize = 16f
             setPadding(28, 28, 28, 28)
-            text = target?.let { "正在请求" + it.label + "模式……\\n随后核对 Display 0/1 的实际亮灭状态。" }
+            text = target?.let { "正在请求" + it.label + "模式……\n随后核对 Display 0/1 的实际亮灭状态。" }
                 ?: "无效的屏幕模式请求。"
         }
         setContentView(status)
@@ -134,7 +134,7 @@ class WidgetDeviceStateActivity : Activity() {
             .findAll(statesResult.substringAfter('\n', ""))
             .associate { it.groupValues[2] to it.groupValues[1].toInt() }
         val discoveredId = states[selected.name]
-            ?: return "当前固件没有公开 " + selected.name + " 状态；未执行切换。\\n支持状态：" + statesResult
+            ?: return "当前固件没有公开 " + selected.name + " 状态；未执行切换。\n支持状态：" + statesResult
 
         val commandResult = bridge.execute("cmd device_state state " + discoveredId)
         if (!commandResult.startsWith("exit=0")) return "系统拒绝切换屏幕模式：" + commandResult
@@ -157,16 +157,16 @@ class WidgetDeviceStateActivity : Activity() {
             val inner = lastDisplayMap[INNER_DISPLAY_ID]
             val outer = lastDisplayMap[OUTER_DISPLAY_ID]
             if (currentId == discoveredId.toString() && inner == selected.inner && outer == selected.outer) {
-                return "已确认：" + selected.label + "模式。\\n" +
-                    "DeviceState=" + selected.name + "(" + discoveredId + ")；Display 0=" + inner + "，Display 1=" + outer + "。\\n" +
+                return "已确认：" + selected.label + "模式。\n" +
+                    "DeviceState=" + selected.name + "(" + discoveredId + ")；Display 0=" + inner + "，Display 1=" + outer + "。\n" +
                     "镜像服务未启动、未停止，也未重连。"
             }
         }
 
-        return "未能确认" + selected.label + "模式，不能仅凭 DeviceState 编号报告成功。\\n" +
-            "目标：DeviceState=" + selected.name + "(" + discoveredId + ")，Display 0=" + selected.inner + "，Display 1=" + selected.outer + "\\n" +
-            "当前 DeviceState：" + lastDeviceState + "\\n" +
-            "当前逻辑显示器：\\n" + lastDisplays + "\\n" +
+        return "未能确认" + selected.label + "模式，不能仅凭 DeviceState 编号报告成功。\n" +
+            "目标：DeviceState=" + selected.name + "(" + discoveredId + ")，Display 0=" + selected.inner + "，Display 1=" + selected.outer + "\n" +
+            "当前 DeviceState：" + lastDeviceState + "\n" +
+            "当前逻辑显示器：\n" + lastDisplays + "\n" +
             "请在软件内读取并分享完整诊断报告。"
     }
 
