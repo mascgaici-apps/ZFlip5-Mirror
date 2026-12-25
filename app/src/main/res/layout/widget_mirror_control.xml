@@ -38,19 +38,8 @@
         android:orientation="horizontal"
         android:gravity="center"
         android:layout_marginBottom="2dp">
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="0.5"
-            android:visibility="invisible"
-            android:text="" />
-        <TextView android:id="@+id/widget_mirror_force_open" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="#3C4043" android:clickable="true" android:focusable="true" android:text="强制展开" android:textColor="#FFFFFF" android:textSize="12sp" />
-        <TextView android:id="@+id/widget_mirror_force_closed" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="6dp" android:layout_weight="1" android:gravity="center" android:background="#3C4043" android:clickable="true" android:focusable="true" android:text="强制折叠" android:textColor="#FFFFFF" android:textSize="12sp" />
-        <TextView
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="0.5"
-            android:visibility="invisible"
-            android:text="" />
+        <TextView android:id="@+id/widget_mirror_inner_only" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:gravity="center" android:background="#3C4043" android:clickable="true" android:focusable="true" android:text="仅内屏" android:textColor="#FFFFFF" android:textSize="12sp" />
+        <TextView android:id="@+id/widget_mirror_outer_only" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="6dp" android:layout_weight="1" android:gravity="center" android:background="#3C4043" android:clickable="true" android:focusable="true" android:text="仅外屏" android:textColor="#FFFFFF" android:textSize="12sp" />
+        <TextView android:id="@+id/widget_mirror_dual" android:layout_width="0dp" android:layout_height="match_parent" android:layout_marginStart="6dp" android:layout_weight="1" android:gravity="center" android:background="#3C4043" android:clickable="true" android:focusable="true" android:text="双屏" android:textColor="#FFFFFF" android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>
