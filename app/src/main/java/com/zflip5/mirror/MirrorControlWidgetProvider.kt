@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.RemoteViews
 
 /** Independent Flex Window controls; actions reuse the existing app entry points. */
@@ -43,15 +44,23 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
                 action = ACTION_WIDGET_SETTINGS
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
+            val systemSettingsIntent = Intent(
+                Intent.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
             val startPending = PendingIntent.getActivity(context, 7101, startIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val settingsPending = PendingIntent.getActivity(context, 7102, settingsIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val systemSettingsPending = PendingIntent.getActivity(context, 7103, systemSettingsIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
 
             val views = RemoteViews(context.packageName, R.layout.widget_mirror_control).apply {
                 setTextViewText(R.id.widget_mirror_status, label)
                 setOnClickPendingIntent(R.id.widget_mirror_start, startPending)
                 setOnClickPendingIntent(R.id.widget_mirror_settings, settingsPending)
+                setOnClickPendingIntent(R.id.widget_mirror_system_settings, systemSettingsPending)
             }
             manager.updateAppWidget(widgetId, views)
         }
