@@ -96,6 +96,7 @@ class CoverMirrorActivity : Activity() {
             remote = null
             bindingRequested = false
             attached = false
+            stopWidgetHeartbeat()
             updateStatus("镜像服务断开，正在重连……")
             scheduleAttach()
         }
@@ -108,10 +109,29 @@ class CoverMirrorActivity : Activity() {
             remote = null
             bindingRequested = false
             attached = false
+            stopWidgetHeartbeat()
             updateStatus("Shizuku 已停止。")
         }
     }
     private val retry = Runnable { tryAttach() }
+    // Refresh from an already-observed attached state; this performs no mirror operation.
+    private val widgetHeartbeat = object : Runnable {
+        override fun run() {
+            if (attached && !isFinishing && !isDestroyed) {
+                MirrorWidgetState.publish(this@CoverMirrorActivity, "running")
+                handler.postDelayed(this, 60_000L)
+            }
+        }
+    }
+
+    private fun startWidgetHeartbeat() {
+        handler.removeCallbacks(widgetHeartbeat)
+        if (attached) handler.postDelayed(widgetHeartbeat, 60_000L)
+    }
+
+    private fun stopWidgetHeartbeat() {
+        handler.removeCallbacks(widgetHeartbeat)
+    }
     private val geometryCheck = Runnable { verifySourceGeometry() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -200,6 +220,7 @@ class CoverMirrorActivity : Activity() {
 
     override fun onDestroy() {
         handler.removeCallbacks(retry)
+        stopWidgetHeartbeat()
         handler.removeCallbacks(geometryCheck)
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
@@ -271,6 +292,7 @@ class CoverMirrorActivity : Activity() {
                 MirrorWidgetState.publish(this@CoverMirrorActivity, "starting")
                 surfaceReady = false
                 attached = false
+                stopWidgetHeartbeat()
                 detachQuietly()
             }
         })
@@ -556,22 +578,26 @@ class CoverMirrorActivity : Activity() {
                 if (initializeDisplayTransform(bridge)) {
                     attached = true
                     MirrorWidgetState.publish(this, "running")
+                    startWidgetHeartbeat()
                     retries = 0
                     statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
                 } else {
                     MirrorWidgetState.publish(this, "starting")
                     attached = false
+                    stopWidgetHeartbeat()
                     detachQuietly()
                     retryAttachLater("镜像已创建，但显示/触控变换未能同步，正在重建。")
                 }
             } else {
                 MirrorWidgetState.publish(this, "starting")
                 attached = false
+                stopWidgetHeartbeat()
                 retryAttachLater()
             }
         } catch (t: Throwable) {
             MirrorWidgetState.publish(this, "starting")
             attached = false
+            stopWidgetHeartbeat()
             updateStatus("画面附加失败：${t.javaClass.simpleName}: ${t.message}")
             retryAttachLater()
         }
