@@ -47,9 +47,11 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
             val systemSettingsIntent = Intent(Settings.ACTION_SETTINGS)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val forceOpenIntent = Intent(context, WidgetDeviceStateActivity::class.java)
+                .setAction(WidgetDeviceStateActivity.ACTION_FORCE_OPEN)
                 .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, WidgetDeviceStateActivity.STATE_OPENED)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             val forceClosedIntent = Intent(context, WidgetDeviceStateActivity::class.java)
+                .setAction(WidgetDeviceStateActivity.ACTION_FORCE_CLOSED)
                 .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, WidgetDeviceStateActivity.STATE_CLOSED)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
