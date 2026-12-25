@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 100
-        versionName = "1.5.60-display-mode-controls"
+        versionCode = 101
+        versionName = "1.5.61-display-mode-resume-fix"
     }
 
     buildFeatures {
