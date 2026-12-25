@@ -138,14 +138,45 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         widgetSettingsOnly = intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_SETTINGS
         mirrorStartRequested = intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_START
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            window.setDecorFitsSystemWindows(true)
+        }
+        window.statusBarColor = android.graphics.Color.rgb(18, 21, 28)
+        window.navigationBarColor = android.graphics.Color.rgb(18, 21, 28)
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.TOP
+            setPadding(dp(22), dp(24), dp(22), dp(24))
+            setBackgroundColor(android.graphics.Color.rgb(18, 21, 28))
+        }
+        val heading = TextView(this).apply {
+            text = "Z Flip5 Mirror"
+            textSize = 25f
+            setTextColor(android.graphics.Color.WHITE)
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+        }
+        val subtitle = TextView(this).apply {
+            text = "外屏触控 · 屏幕模式 · 镜像控制"
+            textSize = 13f
+            setTextColor(android.graphics.Color.rgb(160, 174, 196))
+            setPadding(0, dp(5), 0, dp(18))
+        }
         status = TextView(this).apply {
-            textSize = 16f
+            textSize = 14f
+            setTextColor(android.graphics.Color.rgb(225, 231, 241))
             setTextIsSelectable(true)
-            setPadding(28, 28, 28, 28)
-            text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            text = "正在检查外屏触控权限……"
+            background = roundedBackground(0xFF252B36.toInt(), dp(16))
+            minHeight = dp(112)
         }
         val diagnosticsButton = Button(this).apply {
-            text = "读取触摸诊断报告"
+            text = "⌕   读取触摸诊断报告"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(android.graphics.Color.WHITE)
+            background = roundedBackground(0xFF303846.toInt(), dp(14))
             setOnClickListener {
                 val bridge = remote
                 if (bridge == null) {
@@ -157,24 +188,35 @@ class MainActivity : Activity() {
                             .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
                         runOnUiThread {
                             status.text = report
-                            text = "读取触摸诊断报告"
+                            text = "⌕   读取触摸诊断报告"
                         }
                     }.start()
                 }
             }
         }
         val startMirrorButton = Button(this).apply {
-            text = "启动镜像"
+            text = "▶   启动镜像"
+            textSize = 17f
+            isAllCaps = false
+            setTextColor(android.graphics.Color.WHITE)
+            background = roundedBackground(0xFF3769D5.toInt(), dp(18))
             setOnClickListener { requestMirrorStart() }
         }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            addView(startMirrorButton, LinearLayout.LayoutParams(-1, -2))
-            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
-            addView(status, LinearLayout.LayoutParams(-1, -2))
+        val spacer = android.view.View(this)
+        page.addView(heading, LinearLayout.LayoutParams(-1, -2))
+        page.addView(subtitle, LinearLayout.LayoutParams(-1, -2))
+        page.addView(status, LinearLayout.LayoutParams(-1, -2))
+        page.addView(spacer, LinearLayout.LayoutParams(-1, 0, 1f))
+        page.addView(diagnosticsButton, LinearLayout.LayoutParams(-1, dp(54)).apply {
+            bottomMargin = dp(10)
+        })
+        page.addView(startMirrorButton, LinearLayout.LayoutParams(-1, dp(62)))
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(android.graphics.Color.rgb(18, 21, 28))
+            addView(page, ScrollView.LayoutParams(-1, -1))
         }
-        setContentView(ScrollView(this).apply { addView(content) })
+        setContentView(scroll)
 
         val crashFile = File(filesDir, CRASH_FILE)
         val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
@@ -388,6 +430,14 @@ class MainActivity : Activity() {
             showStatus("连接显示镜像服务失败：${t.javaClass.simpleName}: ${t.message}")
         }
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun roundedBackground(color: Int, radius: Int): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = radius.toFloat()
+        }
 
     private fun installCrashRecorder() {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
