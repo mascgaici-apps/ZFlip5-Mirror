@@ -173,13 +173,25 @@ class MainActivity : Activity() {
         val diagnosticsButton = Button(this).apply {
             text = "读取诊断报告（无需 Shizuku）"
             setOnClickListener {
-                val bridge = remote
+                val bridgeAtClick = remote
+                val canBindForDiagnostics = runCatching {
+                    Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                }.getOrDefault(false)
+                if (bridgeAtClick == null && canBindForDiagnostics) bindShell()
                 val localReport = buildLocalDiagnosticsReport()
                 text = "正在整理诊断……"
                 isEnabled = false
                 Thread {
+                    var bridge = bridgeAtClick
+                    if (bridge == null && canBindForDiagnostics) {
+                        repeat(20) {
+                            bridge = remote
+                            if (bridge != null) return@repeat
+                            Thread.sleep(150L)
+                        }
+                    }
                     val enhanced = if (bridge != null) {
-                        runCatching { bridge.getTouchDiagnostics() }
+                        runCatching { bridge!!.getTouchDiagnostics() }
                             .fold(
                                 { "\n\n=== Shizuku 增强诊断 ===\n$it" },
                                 { "\n\n=== Shizuku 增强诊断读取失败 ===\n${it.javaClass.simpleName}: ${it.message}" }
