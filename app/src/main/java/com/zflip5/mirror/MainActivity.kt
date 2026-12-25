@@ -184,9 +184,9 @@ class MainActivity : Activity() {
                 Thread {
                     var bridge = bridgeAtClick
                     if (bridge == null && canBindForDiagnostics) {
-                        repeat(20) {
+                        for (attempt in 0 until 20) {
                             bridge = remote
-                            if (bridge != null) return@repeat
+                            if (bridge != null) break
                             Thread.sleep(150L)
                         }
                     }
