@@ -6,7 +6,6 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.widget.RemoteViews
 
 /** Independent Flex Window controls; actions reuse the existing app entry points. */
@@ -44,10 +43,8 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
                 action = ACTION_WIDGET_SETTINGS
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-            val systemSettingsIntent = Intent(
-                Intent.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.parse("package:${context.packageName}")
-            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val systemSettingsIntent = Intent(Intent.ACTION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
             val startPending = PendingIntent.getActivity(context, 7101, startIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
