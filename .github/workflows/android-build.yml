@@ -3,7 +3,7 @@ name: Android signed build
 
 on:
   push:
-    branches: [main, fix/accessibility-lifecycle-1.5.45]
+    branches: [main, fix/accessibility-lifecycle-1.5.45, feature/flex-window-widget-stable-baseline]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -133,7 +133,7 @@ jobs:
       - name: Upload signed APK
         uses: actions/upload-artifact@v4
         with:
-          name: ZFlip5-Mirror-1.5.50-accessibility-lifecycle-stability-signed-update-v90
+          name: ZFlip5-Mirror-1.5.51-flex-window-widget-signed-update-v91
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
