@@ -42,10 +42,12 @@ class MainActivity : Activity() {
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
     private var widgetSettingsOnly = false
+    // Consume the launch-triggered mirror start once. Fold/display-mode changes can resume this Activity.
+    private var mirrorStartConsumed = false
     private var accessibilityWaitAttempts = 0
     private val accessibilityMonitor = object : Runnable {
         override fun run() {
-            if (isFinishing || !::status.isInitialized) return
+            if (isFinishing || !::status.isInitialized || mirrorStartConsumed) return
             if (isAccessibilityServiceEnabled() && !MirrorTouchAccessibilityService.isConnected()) {
                 beginPermissionFlow()
             }
@@ -99,6 +101,8 @@ class MainActivity : Activity() {
                 return
             }
             remote = bridge
+            if (mirrorStartConsumed) return
+            mirrorStartConsumed = true
             showStatus("权限已具备，正在把内屏画面连接到外屏……")
             Thread {
                 val result = runCatching { bridge.startInnerMirror() }
@@ -115,7 +119,7 @@ class MainActivity : Activity() {
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        runOnUiThread { beginPermissionFlow() }
+        runOnUiThread { if (!mirrorStartConsumed) beginPermissionFlow() }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
@@ -192,9 +196,9 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (!::status.isInitialized || dialogShowing || widgetSettingsOnly) return
-        // Returning from Android's Accessibility page re-checks the real system state.
-        beginPermissionFlow()
+        if (!::status.isInitialized || dialogShowing || widgetSettingsOnly || mirrorStartConsumed) return
+        // Only resume the permission flow when returning from the Accessibility settings page.
+        if (accessibilitySettingsOpened) beginPermissionFlow()
         mainHandler.removeCallbacks(accessibilityMonitor)
         mainHandler.postDelayed(accessibilityMonitor, 5000L)
     }
@@ -266,7 +270,7 @@ class MainActivity : Activity() {
     }
 
     private fun beginPermissionFlow() {
-        if (isFinishing || !::status.isInitialized || dialogShowing) return
+        if (isFinishing || !::status.isInitialized || dialogShowing || mirrorStartConsumed) return
 
         val installed = isAccessibilityServiceInstalled()
         val enabled = installed && isAccessibilityServiceEnabled()
