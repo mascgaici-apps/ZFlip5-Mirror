@@ -89,7 +89,7 @@ class MirrorControlWidgetProvider : AppWidgetProvider() {
         const val ACTION_MODE_OUTER_ONLY = "com.zflip5.mirror.widget.MODE_OUTER_ONLY"
         const val ACTION_MODE_DUAL = "com.zflip5.mirror.widget.MODE_DUAL"
 
-        const val STATE_OUTER_ONLY = 1
+        const val STATE_OUTER_ONLY = 0
         const val STATE_INNER_ONLY = 3
         const val STATE_DUAL = 4
     }
