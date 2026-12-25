@@ -42,12 +42,13 @@ class MainActivity : Activity() {
     private var dialogShowing = false
     private var accessibilitySettingsOpened = false
     private var widgetSettingsOnly = false
-    // Consume the launch-triggered mirror start once. Fold/display-mode changes can resume this Activity.
-    private var mirrorStartConsumed = false
+    // Mirror starts only after an explicit user action (launcher button or widget button).
+    private var mirrorStartRequested = false
+    private var mirrorStartInProgress = false
     private var accessibilityWaitAttempts = 0
     private val accessibilityMonitor = object : Runnable {
         override fun run() {
-            if (isFinishing || !::status.isInitialized || mirrorStartConsumed) return
+            if (isFinishing || !::status.isInitialized || !mirrorStartRequested) return
             if (isAccessibilityServiceEnabled() && !MirrorTouchAccessibilityService.isConnected()) {
                 beginPermissionFlow()
             }
@@ -101,14 +102,8 @@ class MainActivity : Activity() {
                 return
             }
             remote = bridge
-            if (mirrorStartConsumed) return
-            mirrorStartConsumed = true
-            showStatus("权限已具备，正在把内屏画面连接到外屏……")
-            Thread {
-                val result = runCatching { bridge.startInnerMirror() }
-                    .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
-                showStatus(result)
-            }.start()
+            if (!mirrorStartRequested) return
+            startMirror(bridge)
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -119,7 +114,7 @@ class MainActivity : Activity() {
     }
 
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        runOnUiThread { if (!mirrorStartConsumed) beginPermissionFlow() }
+        runOnUiThread { if (mirrorStartRequested) beginPermissionFlow() }
     }
 
     private val binderDeadListener = Shizuku.OnBinderDeadListener {
@@ -142,6 +137,7 @@ class MainActivity : Activity() {
         installCrashRecorder()
         super.onCreate(savedInstanceState)
         widgetSettingsOnly = intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_SETTINGS
+        mirrorStartRequested = intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_START
         status = TextView(this).apply {
             textSize = 16f
             setTextIsSelectable(true)
@@ -167,9 +163,14 @@ class MainActivity : Activity() {
                 }
             }
         }
+        val startMirrorButton = Button(this).apply {
+            text = "启动镜像"
+            setOnClickListener { requestMirrorStart() }
+        }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.TOP
+            addView(startMirrorButton, LinearLayout.LayoutParams(-1, -2))
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
@@ -191,13 +192,13 @@ class MainActivity : Activity() {
         Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
-        beginPermissionFlow()
+        if (mirrorStartRequested) beginPermissionFlow()
     }
 
     override fun onResume() {
         super.onResume()
-        if (!::status.isInitialized || dialogShowing || widgetSettingsOnly || mirrorStartConsumed) return
-        // Only resume the permission flow when returning from the Accessibility settings page.
+        if (!::status.isInitialized || dialogShowing || widgetSettingsOnly || !mirrorStartRequested) return
+        // Resume permission checks only for an explicit, still-pending mirror request.
         if (accessibilitySettingsOpened) beginPermissionFlow()
         mainHandler.removeCallbacks(accessibilityMonitor)
         mainHandler.postDelayed(accessibilityMonitor, 5000L)
@@ -270,7 +271,7 @@ class MainActivity : Activity() {
     }
 
     private fun beginPermissionFlow() {
-        if (isFinishing || !::status.isInitialized || dialogShowing || mirrorStartConsumed) return
+        if (isFinishing || !::status.isInitialized || dialogShowing || !mirrorStartRequested) return
 
         val installed = isAccessibilityServiceInstalled()
         val enabled = installed && isAccessibilityServiceEnabled()
@@ -342,8 +343,43 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun requestMirrorStart() {
+        if (mirrorStartInProgress || mirrorStartRequested) return
+        mirrorStartRequested = true
+        if (remote != null) startMirror(remote!!) else beginPermissionFlow()
+    }
+
+    private fun startMirror(bridge: IPrivilegedShell) {
+        if (!mirrorStartRequested || mirrorStartInProgress) return
+        mirrorStartRequested = false
+        mirrorStartInProgress = true
+        showStatus("用户已启动镜像，正在把内屏画面连接到外屏……")
+        Thread {
+            val result = runCatching { bridge.startInnerMirror() }
+                .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
+            runOnUiThread {
+                mirrorStartInProgress = false
+                showStatus(result)
+            }
+        }.start()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_START) requestMirrorStart()
+        else if (intent?.action == MirrorControlWidgetProvider.ACTION_WIDGET_SETTINGS) {
+            widgetSettingsOnly = true
+            showStatus("Z Flip5 Mirror 设置与诊断入口\\n\\n这里可以查看触摸诊断、无障碍状态和现有运行选项。")
+        }
+    }
+
     private fun bindShell() {
-        if (remote != null || !binding.compareAndSet(false, true)) return
+        if (remote != null) {
+            if (mirrorStartRequested) startMirror(remote!!)
+            return
+        }
+        if (!binding.compareAndSet(false, true)) return
         showStatus("权限已具备，正在连接显示镜像服务……")
         try {
             Shizuku.bindUserService(userServiceArgs, connection)
@@ -380,7 +416,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.39-stability-restore"
+        private const val APP_VERSION = "1.5.62-explicit-mirror-start"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
