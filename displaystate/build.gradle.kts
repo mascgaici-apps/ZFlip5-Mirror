@@ -24,4 +24,5 @@ android {
 dependencies {
     // Shell access is used only by this isolated module for read-only device-state inspection.
     implementation("dev.rikka.shizuku:api:13.1.5")
+    testImplementation("junit:junit:4.13.2")
 }
