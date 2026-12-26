@@ -51,7 +51,7 @@ jobs:
         run: gradle --no-daemon :app:compileReleaseKotlin
 
       - name: Run release unit tests
-        run: gradle --no-daemon :app:testReleaseUnitTest
+        run: gradle --no-daemon :app:testReleaseUnitTest :displaystate:testReleaseUnitTest
 
       - name: Prepare organization signing key
         shell: bash
