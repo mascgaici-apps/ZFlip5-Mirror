@@ -162,13 +162,13 @@ class CoverMirrorActivity : Activity() {
     private fun refreshMirrorForRotation() = scheduleGeometryCheck()
 
     private fun scheduleGeometryCheck() {
-        if (isFinishing || isDestroyed) return
+        if (closeOnlyRequested || isFinishing || isDestroyed) return
         handler.removeCallbacks(geometryCheck)
         handler.postDelayed(geometryCheck, 180L)
     }
 
     private fun verifySourceGeometry() {
-        if (!attached || isFinishing || isDestroyed) return
+        if (closeOnlyRequested || !attached || isFinishing || isDestroyed) return
         // Do not tear down the image in the middle of a pinch/drag. Recheck after it ends.
         if (transformGestureActive || touchActive) {
             handler.postDelayed(geometryCheck, 220L)
@@ -576,12 +576,16 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun scheduleAttach() {
+        if (closeOnlyRequested || isFinishing || isDestroyed) {
+            handler.removeCallbacks(retry)
+            return
+        }
         handler.removeCallbacks(retry)
         if (!attached) handler.post(retry)
     }
 
     private fun tryAttach() {
-        if (isFinishing || isDestroyed || attached) return
+        if (closeOnlyRequested || isFinishing || isDestroyed || attached) return
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) {
             retryAttachLater("等待外屏 Surface……")
             return
@@ -617,6 +621,10 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun retryAttachLater(message: String? = null) {
+        if (closeOnlyRequested || isFinishing || isDestroyed) {
+            handler.removeCallbacks(retry)
+            return
+        }
         if (message != null) updateStatus(message)
         retries++
         if (retries <= 50) handler.postDelayed(retry, 100L)
