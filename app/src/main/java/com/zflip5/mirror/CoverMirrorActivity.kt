@@ -208,6 +208,9 @@ class CoverMirrorActivity : Activity() {
         if (isFinishing) {
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
+            // Confirm teardown only after the mirror Surface has been detached and
+            // the mirror-owned device-state override has been restored.
+            runCatching { remote?.acknowledgeCoverMirrorActivityClosed() }
             if (bindingRequested || remote != null) {
                 runCatching { Shizuku.unbindUserService(args, connection, true) }
             }
