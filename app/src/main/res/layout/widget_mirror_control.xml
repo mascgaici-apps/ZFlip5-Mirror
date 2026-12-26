@@ -50,15 +50,12 @@
                 android:paddingTop="6dp" />
         </LinearLayout>
 
-        <View
-            android:layout_width="8dp"
-            android:layout_height="1dp" />
-
         <LinearLayout
             android:id="@+id/widget_system_settings"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:layout_marginStart="8dp"
             android:orientation="vertical"
             android:gravity="center"
             android:background="#263D55"
