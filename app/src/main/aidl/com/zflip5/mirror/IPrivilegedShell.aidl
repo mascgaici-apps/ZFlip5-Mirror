@@ -14,6 +14,7 @@ interface IPrivilegedShell {
     String startInnerMirror();
     boolean isMirrorRuntimeActive();
     String releaseMirrorForDisplayTransition();
+    void acknowledgeCoverMirrorActivityClosed();
     String restoreDeviceState();
     String attachCoverSurface(in SurfaceControl hostSurface, int hostWidth, int hostHeight);
     boolean injectCoverTouch(int action, float x, float y, long downTime, long eventTime, int hostWidth, int hostHeight);
