@@ -240,6 +240,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         // Keep the dual device state temporarily so the cover Activity remains addressable
         // on display 1 while its ACTION_CLOSE lifecycle callback is delivered.
         val prepared = synchronized(mirrorLock) {
+            if (displayTransitionReleaseInProgress) {
+                return "release=failed; transition already in progress"
+            }
             displayTransitionReleaseInProgress = true
             val stopConfirmed = stopSurfaceMirrorLocked()
             val resourcesStopped = stopConfirmed && activeMirrorSurface == null &&
