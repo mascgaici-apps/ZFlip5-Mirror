@@ -106,4 +106,31 @@ class DisplayStateCoordinatorTest {
         assertEquals(1, mirror.restartCalls)
         assertTrue(mirror.active)
     }
+    @Test
+    fun partialReleaseFailureRestartsMirrorWhenRuntimeIsNoLongerActive() {
+        val mirror = object : MirrorRuntimePort {
+            var active = true
+            var restartCalls = 0
+            override fun isActive() = active
+            override fun stopAndReleaseForDisplayTransition(): MirrorReleaseResult {
+                active = false
+                return MirrorReleaseResult.Failed("state reset failed after surface detach")
+            }
+            override fun restartAfterFailedTransition(): Boolean {
+                restartCalls++
+                active = true
+                return true
+            }
+        }
+        val coordinator = DisplayStateCoordinator(mirror) {
+            error("backend must not be called")
+        }
+
+        val result = coordinator.request(DisplayMode.OUTER_ONLY, shizukuAvailable = true)
+
+        assertTrue(result is DisplayModeRequestResult.Rejected)
+        assertEquals(1, mirror.restartCalls)
+        assertTrue(mirror.active)
+    }
+
 }
