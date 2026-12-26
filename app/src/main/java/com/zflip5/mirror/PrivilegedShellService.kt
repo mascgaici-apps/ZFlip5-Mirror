@@ -228,8 +228,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         // on display 1 while its ACTION_CLOSE lifecycle callback is delivered.
         val prepared = synchronized(mirrorLock) {
             displayTransitionReleaseInProgress = true
-            stopSurfaceMirrorLocked()
-            val resourcesStopped = activeMirrorSurface == null &&
+            val stopConfirmed = stopSurfaceMirrorLocked()
+            val resourcesStopped = stopConfirmed && activeMirrorSurface == null &&
                 synchronized(touchLock) { touchProcess?.isAlive != true && touchWriter == null }
             if (resourcesStopped) "release=prepared"
             else "release=failed; unable to stop touch or Surface resources"
@@ -250,8 +250,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         // owned by this mirror service. Its onDestroy may already have done this; reset
         // is therefore conditional and idempotent.
         val released = synchronized(mirrorLock) {
-            stopSurfaceMirrorLocked()
-            val stateResult = if (deviceStateOverridden) {
+            val resourcesStopped = stopSurfaceMirrorLocked()
+            val stateResult = if (!resourcesStopped) {
+                "exit=125; mirror resources are not fully released"
+            } else if (deviceStateOverridden) {
                 runCommand("/system/bin/cmd", "device_state", "state", "reset")
             } else {
                 "exit=0 (already restored by cover Activity)"
@@ -678,7 +680,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
     }
 
-    private fun stopTouchServerLocked() {
+    private fun stopTouchServerLocked(): Boolean {
         touchGeneration++
         replayGeneration++
         pendingMoveLine = null
@@ -687,11 +689,27 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         replayGestureActive = false
         runCatching { touchWriter?.close() }
         touchWriter = null
-        val hadProcess = touchProcess != null
-        runCatching { touchProcess?.destroy() }
-        touchProcess = null
-        serverInfo = if (hadProcess) "输入进程已停止" else "输入进程未运行"
+
+        val process = touchProcess
+        if (process != null) {
+            runCatching { process.destroy() }
+            val stopped = try {
+                process.waitFor(800, TimeUnit.MILLISECONDS) ||
+                    run {
+                        process.destroyForcibly()
+                        process.waitFor(1200, TimeUnit.MILLISECONDS)
+                    }
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+            if (stopped || !process.isAlive) touchProcess = null
+        }
+
+        val stopped = touchProcess?.isAlive != true && touchWriter == null
+        serverInfo = if (stopped) "输入进程已停止" else "输入进程停止未确认，仍保留进程引用"
         coverPointerActive = false
+        return stopped
     }
 
     override fun detachCoverSurface(): String = synchronized(mirrorLock) {
@@ -699,43 +717,43 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         "外屏镜像已解除。"
     }
 
-    private fun stopSurfaceMirrorLocked() {
-        synchronized(touchLock) { stopTouchServerLocked() }
-        removeMirrorSurfaceLocked()
+    private fun stopSurfaceMirrorLocked(): Boolean {
+        val touchStopped = synchronized(touchLock) { stopTouchServerLocked() }
+        val surfaceStopped = removeMirrorSurfaceLocked()
+        return touchStopped && surfaceStopped
     }
 
-    /** Remove only the SurfaceControl layer; input lifetime is managed separately. */
-    private fun removeMirrorSurfaceLocked() {
-        // Clear ownership before invoking hidden SurfaceControl APIs so a failed
-        // remove cannot leave this service believing an obsolete layer is active.
-        val mirror = activeMirrorSurface
-        activeMirrorSurface = null
-        mirrorSourceWidth = 0
-        mirrorSourceHeight = 0
-        mirrorHostWidth = 0
-        mirrorHostHeight = 0
-        mirrorViewportOrientation = -1
-        mirrorScale = 0f
-        mirrorPositionX = 0f
-        mirrorPositionY = 0f
-        if (mirror != null) {
-            val surfaceClass = SurfaceControl::class.java
-            val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
-            val transaction = runCatching {
-                transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
-            }.getOrNull()
-            try {
-                if (transaction != null) {
-                    runCatching {
-                        transactionClass.getMethod("remove", surfaceClass).invoke(transaction, mirror)
-                        transactionClass.getMethod("apply").invoke(transaction)
-                    }
-                }
-            } finally {
-                runCatching { transactionClass.getMethod("close").invoke(transaction) }
-                runCatching { surfaceClass.getMethod("release").invoke(mirror) }
-            }
+    /** Remove only the SurfaceControl layer; retain ownership if removal cannot be confirmed. */
+    private fun removeMirrorSurfaceLocked(): Boolean {
+        val mirror = activeMirrorSurface ?: return true
+        val surfaceClass = SurfaceControl::class.java
+        val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
+        var transaction: Any? = null
+        val removed = try {
+            transaction = transactionClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
+            transactionClass.getMethod("remove", surfaceClass).invoke(transaction, mirror)
+            transactionClass.getMethod("apply").invoke(transaction)
+            true
+        } catch (t: Throwable) {
+            Log.e("PrivilegedShellService", "Unable to remove mirror SurfaceControl layer", t)
+            false
+        } finally {
+            runCatching { transaction?.let { transactionClass.getMethod("close").invoke(it) } }
         }
+
+        if (removed) {
+            activeMirrorSurface = null
+            mirrorSourceWidth = 0
+            mirrorSourceHeight = 0
+            mirrorHostWidth = 0
+            mirrorHostHeight = 0
+            mirrorViewportOrientation = -1
+            mirrorScale = 0f
+            mirrorPositionX = 0f
+            mirrorPositionY = 0f
+            runCatching { surfaceClass.getMethod("release").invoke(mirror) }
+        }
+        return removed
     }
 
     override fun execute(command: String): String {
