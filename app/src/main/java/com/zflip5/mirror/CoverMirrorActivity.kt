@@ -571,6 +571,9 @@ class CoverMirrorActivity : Activity() {
     }
 
     private fun persistDisplayTransform() {
+        // Read back the authoritative layer transform before saving, so a reset tile
+        // cannot be overwritten later by stale Activity-local coordinates.
+        remote?.let { syncDisplayTransformFromBridge(it) }
         if (displayHostWidth <= 0 || displayHostHeight <= 0 || displaySourceWidth <= 0 || displaySourceHeight <= 0 || baseFitScale <= 0f) return
         // Persist against the geometry used to calculate this transform, never the
         // possibly already-rotated SurfaceView dimensions. Store portrait and
