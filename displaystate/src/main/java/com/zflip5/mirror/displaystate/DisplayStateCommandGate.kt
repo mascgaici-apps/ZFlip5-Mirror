@@ -32,7 +32,7 @@ object DisplayStateCommandGate {
         model: String,
         callerUid: Int,
         shizukuAuthorized: Boolean,
-        mirrorReleased: Boolean,
+        mirrorReleaseReceipt: MirrorReleaseReceipt?,
         mode: DisplayMode,
         plan: DisplayStateTransitionPlan,
         currentState: ShellDeviceState?,
@@ -45,7 +45,7 @@ object DisplayStateCommandGate {
             return rejected("The isolated backend must run as Shizuku shell or root.")
         }
         if (!shizukuAuthorized) return rejected("Shizuku authorization is not active.")
-        if (!mirrorReleased) return rejected("Mirror resources have not been confirmed released.")
+        if (mirrorReleaseReceipt == null) return rejected("A complete mirror-release receipt has not been verified.")
         if (currentState == null) return rejected("Current device state could not be read.")
         if (freshSupportedStates.isEmpty()) return rejected("Fresh supported-state inventory is empty.")
         if (freshSupportedStates.any { it.identifier < 0 || it.name.isBlank() }) {
