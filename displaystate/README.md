@@ -18,3 +18,8 @@ It does not change the inner or cover display state.
 
 Do not implement a transition backend until the supported Samsung/One UI mechanism
 has been verified on the target SM-F731N and a rollback path has been tested.
+
+
+## Build status
+
+The module is included as an app dependency so the normal release compilation validates its Kotlin sources. Validation artifacts are not install candidates; the app version remains unchanged until a separately authorized integration build.
