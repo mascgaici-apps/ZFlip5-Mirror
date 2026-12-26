@@ -18,6 +18,7 @@ android {
         targetSdk = 35
         versionCode = 107
         versionName = "1.5.67-ui-polish-test"
+        // Continue the existing test sequence after 1.5.66 (versionCode 106).
     }
 
     buildFeatures {
