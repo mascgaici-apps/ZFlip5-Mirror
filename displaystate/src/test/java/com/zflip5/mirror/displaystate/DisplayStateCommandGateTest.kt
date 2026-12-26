@@ -23,7 +23,8 @@ class DisplayStateCommandGateTest {
         states: List<ShellDeviceState> = inventory,
         uid: Int = 2000,
         shizuku: Boolean = true,
-        mirrorReleased: Boolean = true
+        mirrorReleased: Boolean = true,
+        currentState: ShellDeviceState? = current
     ) = DisplayStateCommandGate.authorize(
         model = "SM-F731N",
         callerUid = uid,
@@ -31,7 +32,7 @@ class DisplayStateCommandGateTest {
         mirrorReleased = mirrorReleased,
         mode = mode,
         plan = plan,
-        currentState = current,
+        currentState = currentState,
         freshSupportedStates = states
     )
 
@@ -97,6 +98,24 @@ class DisplayStateCommandGateTest {
             DisplayMode.OUTER_ONLY,
             plan(DisplayMode.OUTER_ONLY, 0, "CLOSED", DisplayStatePlanAction.SET_DISCOVERED_DEVICE_STATE),
             states = duplicate
+        )
+        assertTrue(result is DisplayStateCommandGateResult.Rejected)
+    }
+
+    @Test fun rejectsCurrentStateMissingFromFreshInventory() {
+        val result = authorize(
+            DisplayMode.OUTER_ONLY,
+            plan(DisplayMode.OUTER_ONLY, 0, "CLOSED", DisplayStatePlanAction.SET_DISCOVERED_DEVICE_STATE),
+            currentState = ShellDeviceState(99, "UNKNOWN")
+        )
+        assertTrue(result is DisplayStateCommandGateResult.Rejected)
+    }
+
+    @Test fun rejectsCurrentStateIdWithMismatchedName() {
+        val result = authorize(
+            DisplayMode.OUTER_ONLY,
+            plan(DisplayMode.OUTER_ONLY, 0, "CLOSED", DisplayStatePlanAction.SET_DISCOVERED_DEVICE_STATE),
+            currentState = ShellDeviceState(3, "CLOSED")
         )
         assertTrue(result is DisplayStateCommandGateResult.Rejected)
     }
