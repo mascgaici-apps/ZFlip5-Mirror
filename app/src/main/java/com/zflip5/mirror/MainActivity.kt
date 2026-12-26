@@ -360,14 +360,16 @@ class MainActivity : Activity() {
 
     private fun readAndCopyDiagnostics() {
         val bridge = remote
-        if (bridge == null) {
-            showStatus("诊断通道尚未连接。无障碍：${if (isAccessibilityServiceEnabled()) "已开启" else "未开启"}；Shizuku：${if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "已连接" else "未连接"}。")
-            return
-        }
         showStatus("正在采集完整诊断报告……")
         Thread {
-            val report = runCatching { bridge.getTouchDiagnostics() }
-                .getOrElse { "读取诊断失败：${it.javaClass.simpleName}: ${it.message}" }
+            val mirrorReport = if (bridge != null) {
+                runCatching { bridge.getTouchDiagnostics() }
+                    .getOrElse { "读取镜像诊断失败：${it.javaClass.simpleName}: ${it.message}" }
+            } else {
+                "镜像诊断通道尚未连接。无障碍：${if (isAccessibilityServiceEnabled()) "已开启" else "未开启"}；Shizuku：${if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "已连接" else "未连接"}。"
+            }
+            val deviceStateReport = DeviceStateInventory(this).buildReport()
+            val report = mirrorReport + "\\n\\n" + deviceStateReport
             runOnUiThread {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("ZFlip5-Mirror 诊断报告", report))
