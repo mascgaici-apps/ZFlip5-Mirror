@@ -165,12 +165,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 .take(limit).joinToString("\n").take(1800)
             return found.ifBlank { "未检索到相关字段" }
         }
-        fun appendCommandResult(section: String, result: DiagnosticCommandResult, maxOutput: Int = 3000) {
-            appendLine("--- $section ---")
-            appendLine("exit=" + result.exitCode)
-            appendLine(result.stdout.take(maxOutput).ifBlank { "(stdout empty)" })
-            if (result.stderr.isNotBlank()) appendLine("stderr=" + result.stderr.take(1600))
-        }
+        fun appendCommandResult(section: String, result: DiagnosticCommandResult, maxOutput: Int = 3000): String =
+            buildString {
+                appendLine("--- $section ---")
+                appendLine("exit=" + result.exitCode)
+                appendLine(result.stdout.take(maxOutput).ifBlank { "(stdout empty)" })
+                if (result.stderr.isNotBlank()) appendLine("stderr=" + result.stderr.take(1600))
+            }
         return buildString {
             appendLine("ZFlip5-Mirror 触摸诊断")
             val process = touchProcess
@@ -190,24 +191,24 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine("最近外屏事件：" + lastCoverEvent)
             appendLine("最近系统ACK：" + lastServerAck)
             appendLine("最近通道状态：" + lastTouchResult)
-            appendCommandResult("dumpsys input", inputDump, 1800)
+            append(appendCommandResult("dumpsys input", inputDump, 1800))
             appendLine("--- input focus summary ---")
             appendLine(relevant(inputDump, listOf("Focused", "focus", "displayId=0", "Injection", "Dispatching"), 12))
             appendLine("--- window display focus summary ---")
             appendLine(relevant(windowDump, listOf("Display #0", "mCurrentFocus", "mFocusedApp", "mInputMethodTarget"), 12))
-            appendCommandResult("display manager (dumpsys display)", displayDump, 5000)
+            append(appendCommandResult("display manager (dumpsys display)", displayDump, 5000))
             appendLine("--- display manager relevant fields ---")
             appendLine(relevant(displayDump, listOf("DisplayDeviceInfo", "mDisplayId=", "Display ", "state=ON", "state=OFF", "mState="), 24))
-            appendCommandResult("window manager displays", windowDump, 5000)
+            append(appendCommandResult("window manager displays", windowDump, 5000))
             appendLine("--- window manager relevant fields ---")
             appendLine(relevant(windowDump, listOf("Display #", "mCurrentFocus", "mFocusedApp", "mDisplayId", "state="), 24))
-            appendCommandResult("SurfaceFlinger display ids", surfaceFlingerDump, 5000)
-            appendCommandResult("current device state", currentDeviceState, 3000)
-            appendCommandResult("supported device states", supportedDeviceStates, 6000)
-            appendCommandResult("display command help (read-only)", displayCommandHelp, 3000)
+            append(appendCommandResult("SurfaceFlinger display ids", surfaceFlingerDump, 5000))
+            append(appendCommandResult("current device state", currentDeviceState, 3000))
+            append(appendCommandResult("supported device states", supportedDeviceStates, 6000))
+            append(appendCommandResult("display command help (read-only)", displayCommandHelp, 3000))
             appendLine("--- shell CONTROL_DEVICE_STATE permission ---")
             appendLine("uid=" + Process.myUid() + " package=com.android.shell")
-            appendCommandResult("shell permission query", shellDeviceStatePermission, 1000)
+            append(appendCommandResult("shell permission query", shellDeviceStatePermission, 1000))
         }
     }
 
