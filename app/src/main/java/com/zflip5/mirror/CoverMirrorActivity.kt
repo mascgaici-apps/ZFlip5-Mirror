@@ -270,7 +270,7 @@ class CoverMirrorActivity : Activity() {
         displayHostHeight = 0
         touchRotation = -1
         handler.removeCallbacks(retry)
-        detachQuietly()
+        detachQuietly(preserveLock = true)
         handler.postDelayed(retry, 260L)
     }
 
@@ -293,7 +293,7 @@ class CoverMirrorActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         // Always detach on Activity destruction, including system recreation and
         // display/task teardown. Otherwise a SurfaceControl child can outlive its host.
-        detachQuietly()
+        detachQuietly(preserveLock = !isFinishing)
         if (isFinishing) {
             // Restore Samsung's normal hinge-driven display state when the mirror session ends.
             runCatching { remote?.restoreDeviceState() }
@@ -352,7 +352,7 @@ class CoverMirrorActivity : Activity() {
                     displayHostHeight = 0
                     touchRotation = -1
                     // Only a real host-size change invalidates the attached mirror.
-                    detachQuietly()
+                    detachQuietly(preserveLock = true)
                 }
                 surfaceWidth = width
                 surfaceHeight = height
@@ -368,7 +368,7 @@ class CoverMirrorActivity : Activity() {
                 lockedTouchGestureActive = false
                 transformGestureActive = false
                 suppressTouchUntilAllUp = false
-                detachQuietly()
+                detachQuietly(preserveLock = true)
             }
         })
     }
@@ -760,7 +760,7 @@ class CoverMirrorActivity : Activity() {
                     statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
                 } else {
                     attached = false
-                    detachQuietly()
+                    detachQuietly(preserveLock = true)
                     retryAttachLater("镜像已创建，但显示/触控变换未能同步，正在重建。")
                 }
             } else {
@@ -780,8 +780,13 @@ class CoverMirrorActivity : Activity() {
         if (retries <= 50) handler.postDelayed(retry, 100L)
     }
 
-    private fun detachQuietly() {
-        runCatching { remote?.detachCoverSurface() }
+    private fun detachQuietly(preserveLock: Boolean = false) {
+        runCatching {
+            if (preserveLock) remote?.detachCoverSurfaceForReattach()
+            else remote?.detachCoverSurface()
+        }.onFailure {
+            android.util.Log.e("ZFlip5MirrorSurface", "detach failed preserveLock=$preserveLock", it)
+        }
     }
 
     // Keep the mirror unobstructed: no status banners or touch-result text over the image.
