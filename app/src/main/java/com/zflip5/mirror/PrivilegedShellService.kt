@@ -148,20 +148,28 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     }
 
     override fun getTouchDiagnostics(): String {
-        val inputDump = runCommand("/system/bin/dumpsys", "input")
-        val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
-        val displayDump = runCommand("/system/bin/dumpsys", "display")
-        val surfaceFlingerDump = runCommand("/system/bin/dumpsys", "SurfaceFlinger", "--display-id")
-        val currentDeviceState = runCommand("/system/bin/cmd", "device_state", "state")
-        val supportedDeviceStates = runCommand("/system/bin/cmd", "device_state", "print-states")
-        val displayCommandHelp = runCommand("/system/bin/cmd", "display", "help")
-        val shellDeviceStatePermission = runCommand(
+        val inputDump = runDiagnosticCommand("/system/bin/dumpsys", "input")
+        val windowDump = runDiagnosticCommand("/system/bin/dumpsys", "window", "displays")
+        val displayDump = runDiagnosticCommand("/system/bin/dumpsys", "display")
+        val surfaceFlingerDump = runDiagnosticCommand("/system/bin/dumpsys", "SurfaceFlinger", "--display-id")
+        val currentDeviceState = runDiagnosticCommand("/system/bin/cmd", "device_state", "state")
+        val supportedDeviceStates = runDiagnosticCommand("/system/bin/cmd", "device_state", "print-states")
+        val displayCommandHelp = runDiagnosticCommand("/system/bin/cmd", "display", "help")
+        val shellDeviceStatePermission = runDiagnosticCommand(
             "/system/bin/cmd", "package", "check-permission",
             "android.permission.CONTROL_DEVICE_STATE", "com.android.shell", "0"
         )
-        fun relevant(source: String, patterns: List<String>, limit: Int = 10): String {
-            val found = source.lineSequence().filter { line -> patterns.any { line.contains(it, ignoreCase = true) } }.take(limit).joinToString("\n").take(1800)
+        fun relevant(source: DiagnosticCommandResult, patterns: List<String>, limit: Int = 10): String {
+            val found = source.stdout.lineSequence()
+                .filter { line -> patterns.any { line.contains(it, ignoreCase = true) } }
+                .take(limit).joinToString("\n").take(1800)
             return found.ifBlank { "未检索到相关字段" }
+        }
+        fun appendCommandResult(section: String, result: DiagnosticCommandResult, maxOutput: Int = 3000) {
+            appendLine("--- $section ---")
+            appendLine("exit=" + result.exitCode)
+            appendLine(result.stdout.take(maxOutput).ifBlank { "(stdout empty)" })
+            if (result.stderr.isNotBlank()) appendLine("stderr=" + result.stderr.take(1600))
         }
         return buildString {
             appendLine("ZFlip5-Mirror 触摸诊断")
@@ -182,25 +190,24 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine("最近外屏事件：" + lastCoverEvent)
             appendLine("最近系统ACK：" + lastServerAck)
             appendLine("最近通道状态：" + lastTouchResult)
-            appendLine("--- dumpsys input ---")
+            appendCommandResult("dumpsys input", inputDump, 1800)
+            appendLine("--- input focus summary ---")
             appendLine(relevant(inputDump, listOf("Focused", "focus", "displayId=0", "Injection", "Dispatching"), 12))
-            appendLine("--- window display focus ---")
+            appendLine("--- window display focus summary ---")
             appendLine(relevant(windowDump, listOf("Display #0", "mCurrentFocus", "mFocusedApp", "mInputMethodTarget"), 12))
-            appendLine("--- display manager (dumpsys display) ---")
+            appendCommandResult("display manager (dumpsys display)", displayDump, 5000)
+            appendLine("--- display manager relevant fields ---")
             appendLine(relevant(displayDump, listOf("DisplayDeviceInfo", "mDisplayId=", "Display ", "state=ON", "state=OFF", "mState="), 24))
-            appendLine("--- window manager displays ---")
+            appendCommandResult("window manager displays", windowDump, 5000)
+            appendLine("--- window manager relevant fields ---")
             appendLine(relevant(windowDump, listOf("Display #", "mCurrentFocus", "mFocusedApp", "mDisplayId", "state="), 24))
-            appendLine("--- SurfaceFlinger display ids ---")
-            appendLine(surfaceFlingerDump.take(5000).ifBlank { "未返回内容" })
-            appendLine("--- current device state ---")
-            appendLine(currentDeviceState.take(3000))
-            appendLine("--- supported device states ---")
-            appendLine(supportedDeviceStates.take(6000))
-            appendLine("--- display command help (read-only) ---")
-            appendLine(displayCommandHelp.take(3000))
+            appendCommandResult("SurfaceFlinger display ids", surfaceFlingerDump, 5000)
+            appendCommandResult("current device state", currentDeviceState, 3000)
+            appendCommandResult("supported device states", supportedDeviceStates, 6000)
+            appendCommandResult("display command help (read-only)", displayCommandHelp, 3000)
             appendLine("--- shell CONTROL_DEVICE_STATE permission ---")
-            appendLine("uid=${Process.myUid()} package=com.android.shell")
-            appendLine(shellDeviceStatePermission.take(1000))
+            appendLine("uid=" + Process.myUid() + " package=com.android.shell")
+            appendCommandResult("shell permission query", shellDeviceStatePermission, 1000)
         }
     }
 
@@ -823,6 +830,49 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 child.destroyForcibly(); reader.join(500); "exit=124\n命令超时\n$output"
             } else { reader.join(1500); "exit=${child.exitValue()}\n${output.toString().trim()}" }
         } catch (t: Throwable) { "exit=125\n执行失败：${t.javaClass.simpleName}: ${t.message}" }
+    }
+
+    private data class DiagnosticCommandResult(
+        val exitCode: Int,
+        val stdout: String,
+        val stderr: String
+    )
+
+    private fun runDiagnosticCommand(vararg args: String): DiagnosticCommandResult {
+        return try {
+            val process = ProcessBuilder(*args).redirectErrorStream(false).start()
+            val stdout = StringBuilder()
+            val stderr = StringBuilder()
+            fun drain(stream: java.io.InputStream, target: StringBuilder, maxChars: Int) {
+                stream.bufferedReader().use { reader ->
+                    val buffer = CharArray(2048)
+                    while (true) {
+                        val count = reader.read(buffer)
+                        if (count < 0) break
+                        synchronized(target) {
+                            if (target.length < maxChars) {
+                                target.append(buffer, 0, minOf(count, maxChars - target.length))
+                            }
+                        }
+                    }
+                }
+            }
+            val outThread = Thread { runCatching { drain(process.inputStream, stdout, 12000) } }
+                .apply { isDaemon = true; start() }
+            val errThread = Thread { runCatching { drain(process.errorStream, stderr, 4000) } }
+                .apply { isDaemon = true; start() }
+            if (!process.waitFor(6, TimeUnit.SECONDS)) {
+                process.destroyForcibly()
+                outThread.join(400)
+                errThread.join(400)
+                return DiagnosticCommandResult(124, stdout.toString(), stderr.toString().ifBlank { "timeout" })
+            }
+            outThread.join(500)
+            errThread.join(500)
+            DiagnosticCommandResult(process.exitValue(), stdout.toString().trim(), stderr.toString().trim())
+        } catch (t: Throwable) {
+            DiagnosticCommandResult(125, "", t.javaClass.simpleName + ": " + t.message)
+        }
     }
 
     private fun runCommand(vararg args: String): String = try {
