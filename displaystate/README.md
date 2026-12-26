@@ -35,3 +35,22 @@ Reference implementation: https://github.com/RakinRkz/flip-ctl (MIT License).
 ## Safety boundary
 
 The dedicated Shizuku UserService accepts no caller-provided command and exposes only read-only inspection. No state-changing command is implemented. It does not import or call mirror services, SurfaceControl, projection, or touch injection.
+
+## Device-discovered transition planning (no writes)
+
+`DisplayStateTransitionPlanner` converts a requested mode into a typed plan using only
+state names and identifiers returned by the device. It currently accepts only the
+known target model string `SM-F731N` and uses strict names:
+- Outer-only: exact `CLOSED` or `FOLDED` record from the live supported-state list.
+- Dual: exact `CONCURRENT_INNER_DEFAULT` record from the live supported-state list.
+- Inner-only: a `CLEAR_TEMPORARY_OVERRIDE` plan with no numeric state ID.
+
+The planner rejects requests if Shizuku is unavailable, mirror ownership has not been
+released, the device model differs, or the expected state is absent. It can report a
+mode as already satisfied when the current state matches the discovered target.
+
+**Important:** the planner does not execute the plan. No display-state write command has
+been added to the displaystate UserService. A device-verified executor, post-transition
+state verification, and rollback validation are still required before the UI can enable
+mode switching. The strict model gate is a safety boundary, not proof that One UI 8.5
+on the Korean SM-F731N exposes the same state names as other Z Flip 5 variants.
