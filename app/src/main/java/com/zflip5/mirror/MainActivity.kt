@@ -7,7 +7,9 @@ import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
-import android.hardware.display.DisplayManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
@@ -127,38 +129,8 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installCrashRecorder()
         super.onCreate(savedInstanceState)
-        status = TextView(this).apply {
-            textSize = 16f
-            setTextIsSelectable(true)
-            setPadding(28, 28, 28, 28)
-            text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
-        }
-        val diagnosticsButton = Button(this).apply {
-            text = "读取触摸诊断报告"
-            setOnClickListener {
-                val bridge = remote
-                if (bridge == null) {
-                    showStatus("触摸诊断暂不可用：Shizuku 显示控制服务未连接。")
-                } else {
-                    text = "正在读取……"
-                    Thread {
-                        val report = runCatching { bridge.getTouchDiagnostics() }
-                            .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
-                        runOnUiThread {
-                            status.text = report
-                            text = "读取触摸诊断报告"
-                        }
-                    }.start()
-                }
-            }
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
-            addView(status, LinearLayout.LayoutParams(-1, -2))
-        }
-        setContentView(ScrollView(this).apply { addView(content) })
+        buildMainScreen()
+
 
         val crashFile = File(filesDir, CRASH_FILE)
         val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
@@ -173,6 +145,116 @@ class MainActivity : Activity() {
         Shizuku.addBinderDeadListener(binderDeadListener)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         beginPermissionFlow()
+    }
+
+    private fun buildMainScreen() {
+        fun dp(value: Int): Int =
+            (value * resources.displayMetrics.density + 0.5f).toInt()
+
+        fun rounded(color: Int, radiusDp: Int) = GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
+        }
+
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(24))
+            setBackgroundColor(Color.rgb(243, 246, 250))
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(22), dp(22), dp(22))
+            background = rounded(Color.rgb(20, 37, 59), 24)
+        }
+        header.addView(TextView(this).apply {
+            text = "COVER DISPLAY CONTROL"
+            textSize = 10f
+            letterSpacing = 0.14f
+            setTextColor(Color.rgb(105, 224, 211))
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        header.addView(TextView(this).apply {
+            text = "Z Flip5 Mirror"
+            textSize = 27f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(5))
+        })
+        header.addView(TextView(this).apply {
+            text = "外屏镜像控制中心  ·  稳定核心 1.5.50"
+            textSize = 12f
+            setTextColor(Color.rgb(194, 208, 226))
+        })
+        page.addView(header, LinearLayout.LayoutParams(-1, -2))
+
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(18))
+            background = rounded(Color.WHITE, 20)
+            elevation = dp(2).toFloat()
+        }
+        statusCard.addView(TextView(this).apply {
+            text = "运行与授权状态"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(26, 43, 65))
+        })
+        status = TextView(this).apply {
+            text = "正在检查无障碍、Shizuku 与镜像通道……"
+            textSize = 13f
+            setTextColor(Color.rgb(85, 103, 126))
+            setPadding(0, dp(12), 0, dp(14))
+            setLineSpacing(dp(2).toFloat(), 1f)
+            setTextIsSelectable(true)
+        }
+        statusCard.addView(status, LinearLayout.LayoutParams(-1, -2))
+
+        val diagnosticsButton = Button(this).apply {
+            text = "读取触摸诊断报告"
+            textSize = 14f
+            isAllCaps = false
+            setTextColor(Color.rgb(14, 47, 57))
+            background = rounded(Color.rgb(105, 224, 211), 14)
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            setOnClickListener {
+                val bridge = remote
+                if (bridge == null) {
+                    showStatus("触摸诊断暂不可用：Shizuku 显示控制服务未连接。")
+                } else {
+                    isEnabled = false
+                    text = "正在读取……"
+                    Thread {
+                        val report = runCatching { bridge.getTouchDiagnostics() }
+                            .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
+                        runOnUiThread {
+                            status.text = report
+                            isEnabled = true
+                            text = "读取触摸诊断报告"
+                        }
+                    }.start()
+                }
+            }
+        }
+        statusCard.addView(diagnosticsButton, LinearLayout.LayoutParams(-1, dp(48)))
+        val cardParams = LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(16)
+        }
+        page.addView(statusCard, cardParams)
+
+        page.addView(TextView(this).apply {
+            text = "镜像、触控、无障碍与 Shizuku 授权流程沿用 1.5.50 稳定实现。"
+            textSize = 11f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(135, 149, 168))
+            setPadding(dp(8), dp(18), dp(8), 0)
+        }, LinearLayout.LayoutParams(-1, -2))
+
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(243, 246, 250))
+            addView(page)
+        })
     }
 
     override fun onResume() {
