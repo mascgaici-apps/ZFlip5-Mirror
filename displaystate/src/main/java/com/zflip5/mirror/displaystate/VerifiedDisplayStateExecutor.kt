@@ -89,7 +89,8 @@ class VerifiedDisplayStateExecutor(
         val verified = commandResult.exitCode == 0 && when (request.mode) {
             DisplayMode.INNER_ONLY -> after == baseline && isKnownState(after, afterInventory)
             DisplayMode.OUTER_ONLY, DisplayMode.DUAL ->
-                after?.identifier == command.arguments.lastOrNull()?.toIntOrNull() &&
+                after != null &&
+                    after.identifier == command.arguments.lastOrNull()?.toIntOrNull() &&
                     normalize(after.name) == normalize(command.targetStateName) &&
                     isKnownState(after, afterInventory)
         }
