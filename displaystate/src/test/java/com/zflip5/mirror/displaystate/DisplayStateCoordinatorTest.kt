@@ -89,8 +89,7 @@ class DisplayStateCoordinatorTest {
 
         assertTrue(result is DisplayModeRequestResult.Rejected)
         assertEquals(1, mirror.stopCalls)
-        assertEquals(0, mirror.stopCalls)
-        assertEquals(0, mirror.restartCalls)
+        assertEquals(1, mirror.restartCalls)
         assertTrue(mirror.active)
     }
 
@@ -104,9 +103,11 @@ class DisplayStateCoordinatorTest {
         val result = coordinator.request(DisplayMode.INNER_ONLY, shizukuAvailable = false)
 
         assertTrue(result is DisplayModeRequestResult.Rejected)
-        assertEquals(1, mirror.restartCalls)
+        assertEquals(0, mirror.stopCalls)
+        assertEquals(0, mirror.restartCalls)
         assertTrue(mirror.active)
     }
+
     @Test
     fun partialReleaseFailureRestartsMirrorWhenRuntimeIsNoLongerActive() {
         val mirror = object : MirrorRuntimePort {
