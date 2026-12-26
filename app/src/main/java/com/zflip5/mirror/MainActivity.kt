@@ -4,6 +4,12 @@ import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
 import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.view.View
 import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
@@ -89,12 +95,7 @@ class MainActivity : Activity() {
                 return
             }
             remote = bridge
-            showStatus("权限已具备，正在把内屏画面连接到外屏……")
-            Thread {
-                val result = runCatching { bridge.startInnerMirror() }
-                    .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
-                showStatus(result)
-            }.start()
+            showStatus("控制服务已连接。镜像尚未启动，请点击“启动镜像”。")
         }
 
         override fun onServiceDisconnected(name: ComponentName) {
@@ -127,43 +128,12 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installCrashRecorder()
         super.onCreate(savedInstanceState)
-        status = TextView(this).apply {
-            textSize = 16f
-            setTextIsSelectable(true)
-            setPadding(28, 28, 28, 28)
-            text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
-        }
-        val diagnosticsButton = Button(this).apply {
-            text = "读取触摸诊断报告"
-            setOnClickListener {
-                val bridge = remote
-                if (bridge == null) {
-                    showStatus("触摸诊断暂不可用：Shizuku 显示控制服务未连接。")
-                } else {
-                    text = "正在读取……"
-                    Thread {
-                        val report = runCatching { bridge.getTouchDiagnostics() }
-                            .getOrElse { "读取诊断失败：" + it.javaClass.simpleName + ": " + it.message }
-                        runOnUiThread {
-                            status.text = report
-                            text = "读取触摸诊断报告"
-                        }
-                    }.start()
-                }
-            }
-        }
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
-            addView(status, LinearLayout.LayoutParams(-1, -2))
-        }
-        setContentView(ScrollView(this).apply { addView(content) })
+        buildMainScreen()
 
         val crashFile = File(filesDir, CRASH_FILE)
         val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
         if (!previousCrash.isNullOrBlank() && previousCrash.contains("version=$APP_VERSION")) {
-            status.text = "检测到本版本上次启动崩溃。已暂停自动启动，请把以下报告发给开发：\n\n$previousCrash"
+            showStatus("检测到本版本上次启动崩溃。已暂停自动启动，请把以下报告发给开发：\\n\\n$previousCrash")
             return
         } else {
             runCatching { crashFile.delete() }
@@ -174,6 +144,193 @@ class MainActivity : Activity() {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         beginPermissionFlow()
     }
+
+    private fun buildMainScreen() {
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(24))
+            setBackgroundColor(Color.rgb(243, 246, 251))
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(20))
+            background = rounded(Color.rgb(16, 31, 55), dp(24))
+        }
+        header.addView(TextView(this).apply {
+            text = "COVER DISPLAY CONTROL"
+            textSize = 10f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(105, 224, 211))
+            typeface = Typeface.DEFAULT_BOLD
+        })
+        header.addView(TextView(this).apply {
+            text = "Z Flip5 Mirror"
+            textSize = 25f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            setPadding(0, dp(8), 0, dp(4))
+        })
+        header.addView(TextView(this).apply {
+            text = "外屏镜像控制中心  ·  稳定基线 1.5.50"
+            textSize = 12f
+            setTextColor(Color.rgb(190, 205, 224))
+        })
+        page.addView(header, matchWrap())
+        page.addView(space(18))
+
+        val launch = TextView(this).apply {
+            text = "▶   启动镜像"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(9, 35, 49))
+            background = rounded(Color.rgb(102, 226, 211), dp(18))
+            setPadding(dp(16), dp(19), dp(16), dp(19))
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { startMirrorFromButton(this) }
+        }
+        page.addView(launch, matchWrap())
+        page.addView(space(12))
+
+        val screenCard = card()
+        screenCard.addView(TextView(this).apply {
+            text = "屏幕状态"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(25, 42, 64))
+        })
+        screenCard.addView(TextView(this).apply {
+            text = "选择双屏、仅外屏或仅内屏"
+            textSize = 12f
+            setTextColor(Color.rgb(105, 119, 139))
+            setPadding(0, dp(5), 0, 0)
+        })
+        screenCard.setOnClickListener { showScreenModeMenu() }
+        page.addView(screenCard, matchWrap())
+        page.addView(space(12))
+
+        val diagnosticCard = card()
+        val diagTop = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        diagTop.addView(TextView(this).apply {
+            text = "设备诊断"
+            textSize = 17f
+            typeface = Typeface.DEFAULT_BOLD
+            setTextColor(Color.rgb(25, 42, 64))
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        diagTop.addView(TextView(this).apply {
+            text = "查看 / 复制完整报告  ›"
+            textSize = 11f
+            setTextColor(Color.rgb(28, 139, 145))
+        })
+        diagnosticCard.addView(diagTop)
+        status = TextView(this).apply {
+            text = "正在检查无障碍、Shizuku 与触控通道……"
+            textSize = 12f
+            setTextColor(Color.rgb(91, 108, 129))
+            setPadding(0, dp(10), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
+        }
+        diagnosticCard.addView(status)
+        diagnosticCard.setOnClickListener { readAndCopyDiagnostics() }
+        page.addView(diagnosticCard, matchWrap())
+
+        page.addView(TextView(this).apply {
+            text = "镜像核心保持 1.5.50 稳定实现 · 独立测试界面"
+            textSize = 10f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(143, 154, 171))
+            setPadding(0, dp(18), 0, 0)
+        }, matchWrap())
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            setBackgroundColor(Color.rgb(243, 246, 251))
+            addView(page)
+        })
+    }
+
+    private fun startMirrorFromButton(button: TextView) {
+        val bridge = remote
+        if (bridge == null || !runCatching { bridge.asBinder().isBinderAlive && bridge.asBinder().pingBinder() }.getOrDefault(false)) {
+            showStatus("显示控制服务尚未连接。请先确认无障碍与 Shizuku 已就绪，稍后再试。")
+            beginPermissionFlow()
+            return
+        }
+        button.isEnabled = false
+        button.text = "正在启动镜像……"
+        Thread {
+            val result = runCatching { bridge.startInnerMirror() }
+                .getOrElse { "启动镜像失败：${it.javaClass.simpleName}: ${it.message}" }
+            runOnUiThread {
+                button.isEnabled = true
+                button.text = "▶   启动镜像"
+                showStatus(result)
+            }
+        }.start()
+    }
+
+    private fun showScreenModeMenu() {
+        val choices = arrayOf("双屏", "仅外屏", "仅内屏")
+        AlertDialog.Builder(this)
+            .setTitle("屏幕状态")
+            .setItems(choices) { _, which ->
+                val selected = choices[which]
+                AlertDialog.Builder(this)
+                    .setTitle("暂不可切换")
+                    .setMessage("“$selected”模式目前没有 1.5.50 稳定接口支持。为保护现有镜像与触控功能，本次不会发送系统状态切换请求。")
+                    .setPositiveButton("知道了", null)
+                    .show()
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
+    private fun readAndCopyDiagnostics() {
+        val bridge = remote
+        if (bridge == null) {
+            showStatus("诊断通道尚未连接。无障碍：${if (isAccessibilityServiceEnabled()) "已开启" else "未开启"}；Shizuku：${if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "已连接" else "未连接"}。")
+            return
+        }
+        showStatus("正在采集完整诊断报告……")
+        Thread {
+            val report = runCatching { bridge.getTouchDiagnostics() }
+                .getOrElse { "读取诊断失败：${it.javaClass.simpleName}: ${it.message}" }
+            runOnUiThread {
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("ZFlip5-Mirror 诊断报告", report))
+                status.text = "完整报告已复制到剪贴板。\\n\\n${report.lineSequence().take(7).joinToString("\\n")}\\n\\n点击卡片可再次查看并复制。"
+                AlertDialog.Builder(this)
+                    .setTitle("诊断报告已复制")
+                    .setMessage(report)
+                    .setPositiveButton("完成", null)
+                    .setNeutralButton("再次复制") { _, _ ->
+                        clipboard.setPrimaryClip(ClipData.newPlainText("ZFlip5-Mirror 诊断报告", report))
+                    }
+                    .show()
+            }
+        }.start()
+    }
+
+    private fun card(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(18), dp(17), dp(18), dp(17))
+        background = rounded(Color.WHITE, dp(18))
+        elevation = dp(2).toFloat()
+        isClickable = true
+        isFocusable = true
+    }
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = radius.toFloat()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+    private fun space(height: Int) = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(height)) }
+    private fun matchWrap() = LinearLayout.LayoutParams(-1, -2)
 
     override fun onResume() {
         super.onResume()
