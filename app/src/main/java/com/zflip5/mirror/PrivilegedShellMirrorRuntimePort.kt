@@ -11,8 +11,12 @@ class PrivilegedShellMirrorRuntimePort(
     private val remote: IPrivilegedShell
 ) : MirrorRuntimePort {
 
+    override fun isStatusReliable(): Boolean =
+        runCatching { remote.asBinder().isBinderAlive && remote.asBinder().pingBinder() }
+            .getOrDefault(false)
+
     override fun isActive(): Boolean =
-        runCatching { remote.isMirrorRuntimeActive() }.getOrDefault(true)
+        remote.isMirrorRuntimeActive()
 
     override fun stopAndReleaseForDisplayTransition(): MirrorReleaseResult {
         return try {
