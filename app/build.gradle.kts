@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 125
-        versionName = "1.5.85-mirror-tile-stability-test"
+        versionCode = 126
+        versionName = "1.5.86-mirror-tile-inprocess-control"
     }
 
     buildFeatures {
