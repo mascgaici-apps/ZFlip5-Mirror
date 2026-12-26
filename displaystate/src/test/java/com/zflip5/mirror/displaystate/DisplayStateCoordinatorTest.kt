@@ -89,12 +89,13 @@ class DisplayStateCoordinatorTest {
 
         assertTrue(result is DisplayModeRequestResult.Rejected)
         assertEquals(1, mirror.stopCalls)
-        assertEquals(1, mirror.restartCalls)
+        assertEquals(0, mirror.stopCalls)
+        assertEquals(0, mirror.restartCalls)
         assertTrue(mirror.active)
     }
 
     @Test
-    fun missingShizukuAfterReleaseRestoresMirror() {
+    fun missingShizukuBlocksBeforeStoppingTheExistingMirror() {
         val mirror = FakeMirror(active = true)
         val coordinator = DisplayStateCoordinator(mirror) {
             error("backend must not be called")
