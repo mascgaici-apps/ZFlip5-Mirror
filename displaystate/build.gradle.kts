@@ -4,6 +4,8 @@ plugins {
 }
 
 android {
+    buildFeatures { aidl = true }
+
     namespace = "com.zflip5.mirror.displaystate"
     compileSdk = 36
 
