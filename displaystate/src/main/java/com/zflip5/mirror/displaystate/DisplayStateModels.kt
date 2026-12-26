@@ -39,6 +39,7 @@ data class DisplayStateInspection(
 
 sealed interface DisplayModeRequestResult {
     data class Applied(val mode: DisplayMode) : DisplayModeRequestResult
+    data class AlreadySatisfied(val mode: DisplayMode) : DisplayModeRequestResult
     data class Rejected(val reason: String) : DisplayModeRequestResult
     data class Unsupported(val reason: String) : DisplayModeRequestResult
 }
