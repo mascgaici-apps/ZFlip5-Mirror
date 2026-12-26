@@ -256,7 +256,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             // A host Surface can be recreated while the mirror session remains active.
             // Preserve the user's lock preference across this replacement, but only restore
             // it after the new layer and input channel have both become valid.
-            val preserveWindowLock = mirrorWindowLocked && activeMirrorSurface?.isValid == true
+            val preserveWindowLock = mirrorWindowLocked
             removeMirrorSurfaceLocked(clearLock = false)
             try {
                 val surfaceClass = SurfaceControl::class.java
@@ -744,6 +744,13 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     override fun detachCoverSurface(): String = synchronized(mirrorLock) {
         stopSurfaceMirrorLocked()
         "外屏镜像已解除。"
+    }
+
+    /** Temporary host replacement: stop the old input channel but retain lock intent. */
+    override fun detachCoverSurfaceForReattach(): String = synchronized(mirrorLock) {
+        synchronized(touchLock) { stopTouchServerLocked() }
+        removeMirrorSurfaceLocked(clearLock = false)
+        "外屏镜像临时解除，保留固定状态等待重新附加。"
     }
 
     private fun stopSurfaceMirrorLocked() {
