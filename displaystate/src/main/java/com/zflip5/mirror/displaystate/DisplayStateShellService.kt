@@ -14,6 +14,8 @@ class DisplayStateShellService : IDisplayStateShell.Stub {
     constructor() : super()
     constructor(@Suppress("UNUSED_PARAMETER") context: Context) : super()
 
+    override fun getUid(): Int = Process.myUid()
+
     override fun inspectDeviceState(): String {
         if (Process.myUid() != 2000) {
             return "error: expected Shizuku shell uid 2000, actual uid=${Process.myUid()}"
