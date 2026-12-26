@@ -133,4 +133,22 @@ class DisplayStateCoordinatorTest {
         assertTrue(mirror.active)
     }
 
+    @Test
+    fun unknownMirrorStatusFailsClosedBeforeAnyTransition() {
+        val mirror = object : MirrorRuntimePort {
+            override fun isStatusReliable() = false
+            override fun isActive(): Boolean = error("must not query unknown state")
+            override fun stopAndReleaseForDisplayTransition(): MirrorReleaseResult =
+                error("must not release unknown state")
+            override fun restartAfterFailedTransition(): Boolean = false
+        }
+        val coordinator = DisplayStateCoordinator(mirror) {
+            error("backend must not be called")
+        }
+
+        val result = coordinator.request(DisplayMode.DUAL, shizukuAvailable = true)
+
+        assertTrue(result is DisplayModeRequestResult.Rejected)
+    }
+
 }
