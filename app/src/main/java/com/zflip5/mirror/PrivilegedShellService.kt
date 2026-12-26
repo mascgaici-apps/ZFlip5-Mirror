@@ -123,6 +123,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             return@synchronized false
         }
         mirrorWindowLocked = locked
+        Log.i("ZFlip5MirrorSurface", "window lock changed locked=${locked}")
         true
     }
 
@@ -252,8 +253,11 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 ?: return@synchronized "错误：系统 DisplayManager 不可用。"
             val sourceDisplay = displayManager.getDisplay(SOURCE_DISPLAY_ID)
                 ?: return@synchronized "错误：找不到内屏逻辑显示器 Display 0。"
-            // Replacing the mirror Surface must not tear down the independent input process.
-            removeMirrorSurfaceLocked()
+            // A host Surface can be recreated while the mirror session remains active.
+            // Preserve the user's lock preference across this replacement, but only restore
+            // it after the new layer and input channel have both become valid.
+            val preserveWindowLock = mirrorWindowLocked && activeMirrorSurface?.isValid == true
+            removeMirrorSurfaceLocked(clearLock = false)
             try {
                 val surfaceClass = SurfaceControl::class.java
                 val mirrorSurface = surfaceClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
@@ -319,11 +323,17 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                     removeMirrorSurfaceLocked()
                     return@synchronized "镜像层已创建，但触摸输入进程启动失败：" + lastTouchResult
                 }
+                mirrorWindowLocked = preserveWindowLock
+                Log.i("ZFlip5MirrorSurface", "attach success host=${hostWidth}x${hostHeight} lockRestored=${preserveWindowLock}")
                 "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
                 stopSurfaceMirrorLocked()
                 val cause = t.cause ?: t
+                Log.e("ZFlip5MirrorSurface", "attach failed", cause)
                 "镜像创建失败：${cause.javaClass.simpleName}: ${cause.message}"
+            } finally {
+                // Never leave a stale ACTIVE lock after an unsuccessful attach.
+                if (activeMirrorSurface?.isValid != true) mirrorWindowLocked = false
             }
         }
 
@@ -742,9 +752,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     }
 
     /** Remove only the SurfaceControl layer; input lifetime is managed separately. */
-    private fun removeMirrorSurfaceLocked() {
-        // Clear ownership before invoking hidden SurfaceControl APIs so a failed
-        // remove cannot leave this service believing an obsolete layer is active.
+    private fun removeMirrorSurfaceLocked(clearLock: Boolean = true) {
+        // Clear layer ownership before invoking hidden SurfaceControl APIs. A lock may
+        // survive only an internal host-Surface replacement; explicit detach/stop clears it.
         val mirror = activeMirrorSurface
         activeMirrorSurface = null
         mirrorSourceWidth = 0
@@ -755,7 +765,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         mirrorScale = 0f
         mirrorPositionX = 0f
         mirrorPositionY = 0f
-        mirrorWindowLocked = false
+        if (clearLock) mirrorWindowLocked = false
         if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
             val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")
