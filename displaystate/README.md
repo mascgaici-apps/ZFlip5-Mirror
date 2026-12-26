@@ -20,8 +20,8 @@ The existing mirror implementation requests `cmd device_state state 4` and enabl
 Consequently:
 - `DUAL` is already satisfied while the mirror owns its active dual-display state; the display-state module must not issue a second state command.
 - `OUTER_ONLY` and `INNER_ONLY` must be blocked while mirroring is active.
-- A future coordinator must ask the mirror runtime to stop cleanly, detach the SurfaceControl layer, stop touch forwarding, and release its device-state ownership before a single-screen transition.
-- A mode change must never call `cmd device_state state reset` behind the mirror runtime's back.
+- The app-layer `PrivilegedShellMirrorRuntimePort` now calls explicit lifecycle AIDL methods on the existing mirror UserService. The service serializes startup/release, stops touch forwarding, detaches the SurfaceControl layer, releases only its owned device-state override, and closes the singleTask cover Activity after dropping the lifecycle lock (to avoid Binder re-entry deadlocks).
+- A mode change must never call `cmd device_state state reset` behind the mirror runtime's back. The app adapter also fails closed if the mirror Binder is unavailable or its ownership status cannot be verified.
 - Returning to mirror mode must reacquire the dual-screen state through the mirror runtime's existing start path, not by duplicating its commands.
 
 ## Device-specific research
