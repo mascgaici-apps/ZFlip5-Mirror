@@ -197,8 +197,12 @@ class CoverMirrorActivity : Activity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent.action == ACTION_CLOSE) {
-            detachQuietly()
-            finishAndRemoveTask()
+            closeOnlyRequested = true
+            if (remote != null) {
+                finishCloseRequest()
+            } else {
+                ensureBound()
+            }
         }
     }
 
@@ -534,23 +538,13 @@ class CoverMirrorActivity : Activity() {
      * for onNewIntent. It must not attach a Surface; it only confirms the same teardown
      * contract used by onDestroy and then exits.
      */
+    /**
+     * Close requests only finish the Activity here. onDestroy owns the single
+     * authoritative detach/restore/ack sequence, avoiding duplicate teardown calls.
+     */
     private fun finishCloseRequest() {
-        if (!closeOnlyRequested || isFinishing) return
-        val bridge = remote ?: return
+        if (!closeOnlyRequested || isFinishing || remote == null) return
         closeOnlyRequested = false
-        val detached = runCatching {
-            bridge.detachCoverSurface().startsWith("外屏镜像已解除")
-        }.getOrDefault(false)
-        val restored = if (detached) {
-            runCatching {
-                val result = bridge.restoreDeviceState()
-                result.startsWith("设备折叠状态恢复：exit=0") ||
-                    result.startsWith("无需恢复设备折叠状态")
-            }.getOrDefault(false)
-        } else false
-        if (detached && restored) {
-            runCatching { bridge.acknowledgeCoverMirrorActivityClosed() }
-        }
         finishAndRemoveTask()
     }
 
