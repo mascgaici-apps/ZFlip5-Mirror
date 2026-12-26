@@ -34,7 +34,7 @@ class DisplayStateShellService : IDisplayStateShell.Stub {
         val surfaceFlinger = runReadOnly("/system/bin/dumpsys", "SurfaceFlinger", "--display-id")
         val displayHelp = runReadOnly("/system/bin/cmd", "display", "help")
 
-        return buildString {
+        val report = buildString {
             appendLine("uid=${Process.myUid()}")
             appendLine("model=${model.output}")
             appendLine("android=${android.output}")
@@ -53,7 +53,10 @@ class DisplayStateShellService : IDisplayStateShell.Stub {
                     appendLine("exit=${it.exitCode}; stderr=${it.error.ifBlank { "(empty)" }}")
                 }
             }
-        }.take(MAX_REPORT_CHARS)
+        }
+        if (report.length <= MAX_REPORT_CHARS) return report
+        val marker = "\\n[report-truncated: exceeded ${MAX_REPORT_CHARS} characters; earlier sections may be incomplete]\\n"
+        return report.take(MAX_REPORT_CHARS - marker.length) + marker
     }
 
     private fun StringBuilder.appendResult(name: String, result: CommandResult) {
