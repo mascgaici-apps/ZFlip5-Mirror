@@ -223,16 +223,38 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
      * only the override owned by this mirror service.
      */
     override fun releaseMirrorForDisplayTransition(): String {
-        // Release under the same lock used by mirror startup and surface attachment.
-        // Close the cover Activity only after dropping the lock: its onDestroy callback
-        // calls back into this service to detach the surface and restore device state.
-        val releaseResult = synchronized(mirrorLock) {
+        // Phase 1: stop new Surface attachments and release touch/Surface resources.
+        // Keep the dual device state temporarily so the cover Activity remains addressable
+        // on display 1 while its ACTION_CLOSE lifecycle callback is delivered.
+        val prepared = synchronized(mirrorLock) {
             displayTransitionReleaseInProgress = true
+            stopSurfaceMirrorLocked()
+            val resourcesStopped = activeMirrorSurface == null &&
+                synchronized(touchLock) { touchProcess?.isAlive != true && touchWriter == null }
+            if (resourcesStopped) "release=prepared"
+            else "release=failed; unable to stop touch or Surface resources"
+        }
+        if (prepared != "release=prepared") return prepared
+
+        // Do not hold mirrorLock here: CoverMirrorActivity.onNewIntent/onDestroy call
+        // detachCoverSurface()/restoreDeviceState() back into this Binder service.
+        val closeActivity = runCommand(
+            "/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
+            "-n", COVER_COMPONENT, "-a", ACTION_CLOSE
+        )
+        if (!closeActivity.startsWith("exit=0")) {
+            return "release=failed; resourcesStopped=true; coverActivityClose=${summarize(closeActivity)}"
+        }
+
+        // Phase 2: after the Activity has been asked to close, reset only the override
+        // owned by this mirror service. Its onDestroy may already have done this; reset
+        // is therefore conditional and idempotent.
+        val released = synchronized(mirrorLock) {
             stopSurfaceMirrorLocked()
             val stateResult = if (deviceStateOverridden) {
                 runCommand("/system/bin/cmd", "device_state", "state", "reset")
             } else {
-                "exit=0 (no mirror override owned)"
+                "exit=0 (already restored by cover Activity)"
             }
             if (stateResult.startsWith("exit=0")) {
                 deviceStateOverridden = false
@@ -245,24 +267,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             if (!stateResult.startsWith("exit=0") || stillActive) {
                 "release=failed; state=${summarize(stateResult)}; stillActive=$stillActive"
             } else {
-                "release=success; touch=stopped; surface=detached; state=${summarize(stateResult)}"
+                "release=success; coverActivity=closed; touch=stopped; surface=detached; state=${summarize(stateResult)}"
             }
         }
-
-        if (!releaseResult.startsWith("release=success")) return releaseResult
-
-        // ACTION_CLOSE invokes CoverMirrorActivity.onDestroy(), which performs its own
-        // idempotent detach/restore. It must happen outside mirrorLock to avoid Binder
-        // re-entry deadlocking while the activity tears down.
-        val closeActivity = runCommand(
-            "/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
-            "-n", COVER_COMPONENT, "-a", ACTION_CLOSE
-        )
-        return if (closeActivity.startsWith("exit=0")) {
-            "$releaseResult; coverActivity=closed"
-        } else {
-            "release=failed; resourcesReleased=true; coverActivityClose=${summarize(closeActivity)}"
-        }
+        return released
     }
 
     override fun restoreDeviceState(): String = synchronized(mirrorLock) {
