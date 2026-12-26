@@ -36,6 +36,28 @@ class DisplayStateCommandGateTest {
         freshSupportedStates = states
     )
 
+    @Test fun releaseReceiptRejectsPreparedOrPartialRelease() {
+        assertEquals(
+            null,
+            MirrorReleaseReceiptParser.parse("release=prepared")
+        )
+        assertEquals(
+            null,
+            MirrorReleaseReceiptParser.parse("release=success; coverActivity=closed; touch=stopped; surface=detached; state=exit=125")
+        )
+        assertEquals(
+            null,
+            MirrorReleaseReceiptParser.parse("release=success; coverActivity=closed; touch=stopped; state=exit=0")
+        )
+    }
+
+    @Test fun releaseReceiptAcceptsOnlyCompleteSuccessfulRelease() {
+        val receipt = MirrorReleaseReceiptParser.parse(
+            "release=success; coverActivity=closed; touch=stopped; surface=detached; state=exit=0"
+        )
+        assertTrue(receipt != null)
+    }
+
     @Test fun outerOnlyEmitsOnlyTheFreshlyDiscoveredClosedId() {
         val result = authorize(
             DisplayMode.OUTER_ONLY,
