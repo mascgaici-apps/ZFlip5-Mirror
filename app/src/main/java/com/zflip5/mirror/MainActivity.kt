@@ -133,7 +133,7 @@ class MainActivity : Activity() {
         val crashFile = File(filesDir, CRASH_FILE)
         val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
         if (!previousCrash.isNullOrBlank() && previousCrash.contains("version=$APP_VERSION")) {
-            showStatus("检测到本版本上次启动崩溃。已暂停自动启动，请把以下报告发给开发：\\n\\n$previousCrash")
+            showStatus("检测到本版本上次启动崩溃。已暂停自动启动，请把以下报告发给开发：\n\n$previousCrash")
             return
         } else {
             runCatching { crashFile.delete() }
@@ -301,7 +301,7 @@ class MainActivity : Activity() {
             runOnUiThread {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("ZFlip5-Mirror 诊断报告", report))
-                status.text = "完整报告已复制到剪贴板。\\n\\n${report.lineSequence().take(7).joinToString("\\n")}\\n\\n点击卡片可再次查看并复制。"
+                status.text = "完整报告已复制到剪贴板。\n\n${report.lineSequence().take(7).joinToString("\n")}\n\n点击卡片可再次查看并复制。"
                 AlertDialog.Builder(this)
                     .setTitle("诊断报告已复制")
                     .setMessage(report)
@@ -511,7 +511,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 32
-        private const val APP_VERSION = "1.5.39-stability-restore"
+        private const val APP_VERSION = "1.5.50-ui-main-screen-test"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
