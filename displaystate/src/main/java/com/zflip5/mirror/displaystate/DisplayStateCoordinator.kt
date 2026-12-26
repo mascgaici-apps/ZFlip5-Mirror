@@ -37,15 +37,21 @@ class DisplayStateCoordinator(
 ) {
     @Synchronized
     fun request(mode: DisplayMode, shizukuAvailable: Boolean): DisplayModeRequestResult {
-        if (!shizukuAvailable || !mirror.isStatusReliable()) {
+        if (!mirror.isStatusReliable()) {
             return DisplayModeRequestResult.Rejected(
-                "无法可靠确认镜像服务状态或 Shizuku 未授权，已阻止屏幕状态切换。"
+                "无法可靠确认镜像服务状态，已阻止屏幕状态切换。"
             )
         }
 
         val initialMirrorActive = mirror.isActive()
         if (initialMirrorActive && mode == DisplayMode.DUAL) {
             return DisplayModeRequestResult.AlreadySatisfied(mode)
+        }
+
+        if (!shizukuAvailable) {
+            return DisplayModeRequestResult.Rejected(
+                "Shizuku 未连接或未授权；为保护当前镜像状态，未执行任何停止或切换操作。"
+            )
         }
 
         val mirrorWasActive = initialMirrorActive
