@@ -43,7 +43,8 @@ class DisplayStateCoordinator(
             when (val release = mirror.stopAndReleaseForDisplayTransition()) {
                 MirrorReleaseResult.Released -> Unit
                 is MirrorReleaseResult.Failed ->
-                    return DisplayModeRequestResult.Rejected(
+                    return rollbackMirrorIfNeeded(
+                        mirrorWasActive && !mirror.isActive(),
                         "镜像未能安全释放，已取消屏幕状态切换：${release.reason}"
                     )
             }
