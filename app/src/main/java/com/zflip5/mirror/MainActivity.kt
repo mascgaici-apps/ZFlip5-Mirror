@@ -144,6 +144,13 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { requestMirrorStart() }
         }
+        val screenModeButton = Button(this).apply {
+            text = "屏幕状态设置"
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_view, 0, 0, 0)
+            compoundDrawablePadding = (12 * resources.displayMetrics.density).toInt()
+            gravity = Gravity.CENTER_VERTICAL
+            setOnClickListener { showScreenModeDialog() }
+        }
         val diagnosticsButton = Button(this).apply {
             text = "读取诊断报告（无需 Shizuku）"
             setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_info_details, 0, 0, 0)
@@ -192,6 +199,9 @@ class MainActivity : Activity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             addView(startMirrorButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()).apply {
+                bottomMargin = (14 * density).toInt()
+            })
+            addView(screenModeButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()).apply {
                 bottomMargin = (14 * density).toInt()
             })
             addView(diagnosticsButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()))
@@ -461,6 +471,30 @@ class MainActivity : Activity() {
         }
     }
 
+    /**
+     * Opens the three mutually-exclusive display modes from inside the app.
+     * The selected action only requests a DeviceState change; it never starts,
+     * stops, or reconnects the mirroring service.
+     */
+    private fun showScreenModeDialog() {
+        val labels = arrayOf("双屏", "仅外屏", "仅内屏")
+        val states = intArrayOf(
+            WidgetDeviceStateActivity.STATE_DUAL,
+            WidgetDeviceStateActivity.STATE_OUTER_ONLY,
+            WidgetDeviceStateActivity.STATE_INNER_ONLY
+        )
+        AlertDialog.Builder(this)
+            .setTitle("屏幕状态设置")
+            .setSingleChoiceItems(labels, -1) { dialog, which ->
+                dialog.dismiss()
+                val intent = Intent(this, WidgetDeviceStateActivity::class.java)
+                    .putExtra(WidgetDeviceStateActivity.EXTRA_STATE, states[which])
+                startActivity(intent)
+            }
+            .setNegativeButton("取消", null)
+            .show()
+    }
+
     private fun requestMirrorStart() {
         if (mirrorStartInProgress || mirrorStartRequested) return
         widgetSettingsOnly = false
@@ -523,7 +557,7 @@ class MainActivity : Activity() {
     companion object {
         private const val REQUEST_CODE = 4205
         private const val USER_SERVICE_VERSION = 34
-        private const val APP_VERSION = "1.5.65-display-mode-diagnostics"
+        private const val APP_VERSION = "1.5.66-main-screen-ui"
         private const val CRASH_FILE = "last_crash.txt"
     }
 }
