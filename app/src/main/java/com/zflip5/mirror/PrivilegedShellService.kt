@@ -295,7 +295,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             val sourceDisplay = displayManager.getDisplay(SOURCE_DISPLAY_ID)
                 ?: return@synchronized "错误：找不到内屏逻辑显示器 Display 0。"
             // Replacing the mirror Surface must not tear down the independent input process.
-            removeMirrorSurfaceLocked()
+            if (!removeMirrorSurfaceLocked()) {
+                return@synchronized "错误：旧镜像 Surface 未能确认解除，拒绝创建新镜像层。"
+            }
             try {
                 val surfaceClass = SurfaceControl::class.java
                 val mirrorSurface = surfaceClass.getDeclaredConstructor().apply { isAccessible = true }.newInstance()
@@ -358,8 +360,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 transactionClass.getMethod("apply").invoke(transaction)
                 val inputReady = synchronized(touchLock) { ensureTouchServerLocked() }
                 if (!inputReady) {
-                    removeMirrorSurfaceLocked()
-                    return@synchronized "镜像层已创建，但触摸输入进程启动失败：" + lastTouchResult
+                    val surfaceRemoved = removeMirrorSurfaceLocked()
+                    return@synchronized "镜像层已创建，但触摸输入进程启动失败；Surface解除确认=$surfaceRemoved：" + lastTouchResult
                 }
                 "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
@@ -515,7 +517,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     private fun ensureTouchServerLocked(): Boolean {
         if (touchWriter != null && touchProcess?.isAlive == true) return true
-        stopTouchServerLocked()
+        if (!stopTouchServerLocked()) {
+            lastTouchResult = "旧触控进程停止未确认，拒绝启动第二个输入进程"
+            return false
+        }
         val apk = appContext?.applicationInfo?.sourceDir ?: run {
             lastTouchResult = "无法取得 APK 路径"
             return false
@@ -713,8 +718,8 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     }
 
     override fun detachCoverSurface(): String = synchronized(mirrorLock) {
-        stopSurfaceMirrorLocked()
-        "外屏镜像已解除。"
+        if (stopSurfaceMirrorLocked()) "外屏镜像已解除（触控进程已退出，Surface解除已确认）。"
+        else "外屏镜像解除未完成：触控进程或Surface资源仍未能确认释放。"
     }
 
     private fun stopSurfaceMirrorLocked(): Boolean {
