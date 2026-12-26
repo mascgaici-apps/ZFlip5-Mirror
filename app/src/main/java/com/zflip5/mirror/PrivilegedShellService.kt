@@ -609,6 +609,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         if (masked == android.view.MotionEvent.ACTION_DOWN && pointerCount != 1) return@synchronized false
         if (masked == android.view.MotionEvent.ACTION_UP && pointerCount != 1) return@synchronized false
         if (masked == android.view.MotionEvent.ACTION_DOWN && !ensureTouchServerLocked()) return@synchronized false
+        if (touchWriter == null || touchProcess?.isAlive != true) {
+            lastTouchResult = "多点触控输入进程未就绪，事件未发送"
+            return@synchronized false
+        }
         if (masked == android.view.MotionEvent.ACTION_DOWN) activeGestureMode = if (diagnosticModeArmed) 2 else 0
 
         coverEventCount.incrementAndGet()

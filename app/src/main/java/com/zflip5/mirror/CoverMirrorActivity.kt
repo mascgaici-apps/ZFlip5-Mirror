@@ -504,10 +504,8 @@ class CoverMirrorActivity : Activity() {
                 event.downTime, event.eventTime
             )
         }.getOrDefault(false)
-        if (!accepted && action == MotionEvent.ACTION_DOWN) {
-            lockedTouchGestureActive = false
-            touchTransform = null
-        }
+        // Keep the gesture in locked mode even if injection rejects a frame; never
+        // fall back to window-pinch handling halfway through the same finger sequence.
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             lockedTouchGestureActive = false
             touchTransform = null
