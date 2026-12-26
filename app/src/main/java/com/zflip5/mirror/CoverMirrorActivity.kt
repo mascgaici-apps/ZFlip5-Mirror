@@ -204,16 +204,29 @@ class CoverMirrorActivity : Activity() {
         Shizuku.removeBinderDeadListener(binderDead)
         // Always detach on Activity destruction, including system recreation and
         // display/task teardown. Otherwise a SurfaceControl child can outlive its host.
-        detachQuietly()
         if (isFinishing) {
-            // Restore Samsung's normal hinge-driven display state when the mirror session ends.
-            runCatching { remote?.restoreDeviceState() }
-            // Confirm teardown only after the mirror Surface has been detached and
-            // the mirror-owned device-state override has been restored.
-            runCatching { remote?.acknowledgeCoverMirrorActivityClosed() }
+            // Acknowledge only after both operations return explicit success. Never reset
+            // the hinge override if Surface teardown failed: that could strand a live layer.
+            val detached = runCatching {
+                remote?.detachCoverSurface()?.startsWith("外屏镜像已解除") == true
+            }.getOrDefault(false)
+            val stateRestored = if (detached) {
+                runCatching {
+                    val result = remote?.restoreDeviceState()
+                    result != null && (
+                        result.startsWith("设备折叠状态恢复：exit=0") ||
+                            result.startsWith("无需恢复设备折叠状态")
+                    )
+                }.getOrDefault(false)
+            } else false
+            if (detached && stateRestored) {
+                runCatching { remote?.acknowledgeCoverMirrorActivityClosed() }
+            }
             if (bindingRequested || remote != null) {
                 runCatching { Shizuku.unbindUserService(args, connection, true) }
             }
+        } else {
+            detachQuietly()
         }
         super.onDestroy()
     }
