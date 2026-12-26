@@ -52,13 +52,23 @@ class DisplayStateCoordinator(
         if (mirrorWasActive) {
             when (val release = mirror.stopAndReleaseForDisplayTransition()) {
                 MirrorReleaseResult.Released -> Unit
-                is MirrorReleaseResult.Failed ->
+                is MirrorReleaseResult.Failed -> {
+                    val releaseWasPartial = runCatching {
+                        mirror.isStatusReliable() && !mirror.isActive()
+                    }.getOrDefault(false)
                     return rollbackMirrorIfNeeded(
-                        mirrorWasActive && !mirror.isActive(),
+                        mirrorWasActive && releaseWasPartial,
                         "镜像未能安全释放，已取消屏幕状态切换：${release.reason}"
                     )
+                }
             }
 
+            if (!mirror.isStatusReliable()) {
+                return rollbackMirrorIfNeeded(
+                    mirrorWasActive,
+                    "镜像释放后无法重新确认服务状态，已阻止屏幕状态切换。"
+                )
+            }
             if (mirror.isActive()) {
                 return DisplayModeRequestResult.Rejected(
                     "镜像服务报告仍处于运行状态，已阻止屏幕状态切换。"
