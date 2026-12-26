@@ -8,8 +8,8 @@ import android.view.Display
 /**
  * First-stage implementation: read-only capability discovery.
  *
- * It inventories Android displays and, where exposed, device posture states.
- * It never invokes shell commands, hidden setters, display overrides, or mirror APIs.
+ * It inventories active and disabled displays exposed by Android DisplayManager and,
+ * where exposed, device posture states. It never invokes shell commands or hidden setters.
  */
 class ReadOnlyDisplayStateController(
     context: Context
@@ -20,17 +20,20 @@ class ReadOnlyDisplayStateController(
         val notes = mutableListOf<String>()
         val manager = appContext.getSystemService(DisplayManager::class.java)
         val displays = runCatching {
-            manager?.displays.orEmpty().map { display -> display.toDescriptor() }
+            val all = manager?.getDisplays(ALL_DISPLAYS_CATEGORY)
+                ?: manager?.displays
+                ?: emptyArray()
+            all.distinctBy { it.displayId }.map { display -> display.toDescriptor() }
         }.onFailure {
             notes += "Display inventory read failed: ${it.javaClass.simpleName}: ${it.message}"
         }.getOrDefault(emptyList())
 
         if (manager == null) notes += "Android DisplayManager is not available."
-        notes += "Display inventory describes currently exposed displays; it does not prove that the app can turn a physical panel on or off."
+        notes += "Inventory includes disabled displays when the OEM exposes them; presence does not grant permission to power-route a panel."
+        notes += "Fold/posture states are not the same thing as physical panel power control."
 
         val postureStates = readPostureStates(notes)
-        notes += "Device posture states (if present) describe fold/posture configuration, not a guaranteed inner/cover display power-routing API."
-        notes += "No transition backend is enabled. Inspection is read-only and cannot change screen state."
+        notes += "No mode transition is performed by this inspector."
 
         return DisplayStateInspection(
             displays = displays,
@@ -44,7 +47,7 @@ class ReadOnlyDisplayStateController(
 
     override fun requestMode(mode: DisplayMode): DisplayModeRequestResult =
         DisplayModeRequestResult.Unsupported(
-            "屏幕状态模块目前处于只读能力验证阶段；尚未验证适用于此设备的授权切换接口，因此没有执行任何系统修改。"
+            "屏幕状态模块目前处于只读能力验证阶段；尚未完成设备状态、镜像服务之间的协调验证，没有执行任何系统修改。"
         )
 
     private fun readPostureStates(notes: MutableList<String>): List<DevicePostureState> {
@@ -79,22 +82,28 @@ class ReadOnlyDisplayStateController(
     }
 
     private fun Display.toDescriptor(): DisplayDescriptor {
-        val mode = mode
-        val metrics = runCatching {
-            val point = android.graphics.Point()
+        val currentMode = mode
+        val point = runCatching {
+            val result = android.graphics.Point()
             @Suppress("DEPRECATION")
-            getRealSize(point)
-            point
+            getRealSize(result)
+            result
         }.getOrNull()
 
         return DisplayDescriptor(
             id = displayId,
             name = name,
             state = state,
-            widthPx = metrics?.x ?: mode.physicalWidth,
-            heightPx = metrics?.y ?: mode.physicalHeight,
-            refreshRateHz = mode.refreshRate,
+            widthPx = point?.x ?: currentMode.physicalWidth,
+            heightPx = point?.y ?: currentMode.physicalHeight,
+            refreshRateHz = currentMode.refreshRate,
             flags = flags
         )
+    }
+
+    companion object {
+        // Hidden category string is intentionally used only as a best-effort read-only query.
+        private const val ALL_DISPLAYS_CATEGORY =
+            "android.hardware.display.category.ALL_INCLUDING_DISABLED"
     }
 }
