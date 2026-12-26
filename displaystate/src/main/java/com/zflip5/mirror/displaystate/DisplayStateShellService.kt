@@ -26,26 +26,41 @@ class DisplayStateShellService : IDisplayStateShell.Stub {
         val oneUi = runReadOnly("/system/bin/getprop", "ro.build.version.oneui")
         val current = runReadOnly("/system/bin/cmd", "device_state", "state")
         val supported = runReadOnly("/system/bin/cmd", "device_state", "print-states")
+        // Keep each Android subsystem separate. Samsung builds can expose different
+        // or contradictory snapshots through DisplayManager, WindowManager and
+        // SurfaceFlinger; combining them into one "display on/off" flag is unsafe.
         val display = runReadOnly("/system/bin/dumpsys", "display")
+        val windowDisplays = runReadOnly("/system/bin/dumpsys", "window", "displays")
+        val surfaceFlinger = runReadOnly("/system/bin/dumpsys", "SurfaceFlinger", "--display-id")
+        val displayHelp = runReadOnly("/system/bin/cmd", "display", "help")
 
         return buildString {
             appendLine("uid=${Process.myUid()}")
             appendLine("model=${model.output}")
             appendLine("android=${android.output}")
             appendLine("oneui=${oneUi.output}")
-            appendLine("[current-device-state]")
-            appendLine(current.output)
-            appendLine("[supported-device-states]")
-            appendLine(supported.output)
-            appendLine("[display-service]")
-            appendLine(display.output)
-            val failures = listOf(model, android, oneUi, current, supported, display)
-                .filter { it.exitCode != 0 }
+            appendResult("current-device-state", current)
+            appendResult("supported-device-states", supported)
+            appendResult("display-manager", display)
+            appendResult("window-manager-displays", windowDisplays)
+            appendResult("surfaceflinger-display-ids", surfaceFlinger)
+            appendResult("display-command-help-read-only", displayHelp)
+            val failures = listOf(model, android, oneUi, current, supported, display,
+                windowDisplays, surfaceFlinger, displayHelp).filter { it.exitCode != 0 }
             if (failures.isNotEmpty()) {
                 appendLine("[read-errors]")
-                failures.forEach { appendLine(it.error.ifBlank { "exit=${it.exitCode}" }) }
+                failures.forEach {
+                    appendLine("exit=${it.exitCode}; stderr=${it.error.ifBlank { "(empty)" }}")
+                }
             }
         }.take(MAX_REPORT_CHARS)
+    }
+
+    private fun StringBuilder.appendResult(name: String, result: CommandResult) {
+        appendLine("[$name]")
+        appendLine("exit=${result.exitCode}")
+        if (result.output.isNotBlank()) appendLine(result.output)
+        if (result.error.isNotBlank()) appendLine("stderr=${result.error}")
     }
 
     private fun runReadOnly(vararg args: String): CommandResult {
