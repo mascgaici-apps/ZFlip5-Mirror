@@ -79,14 +79,13 @@ class VerifiedDisplayStateExecutorTest {
         assertEquals(ShellDeviceState(4, "CONCURRENT_INNER_DEFAULT"), (result as DisplayStateExecutionResult.Applied).verifiedState)
     }
 
-    @Test fun innerOnlyClearsOverrideAndVerifiesBaseline() {
+    @Test fun innerOnlyIsRejectedUntilSystemDefaultCanBeIndependentlyVerified() {
         val port = FakePort(baseline, inventory)
         val result = VerifiedDisplayStateExecutor(port).execute(
             request(DisplayMode.INNER_ONLY, null, "SYSTEM_DEFAULT", DisplayStatePlanAction.CLEAR_TEMPORARY_OVERRIDE)
         )
-        assertTrue(result is DisplayStateExecutionResult.Applied)
-        assertEquals(baseline, (result as DisplayStateExecutionResult.Applied).verifiedState)
-        assertEquals("reset", port.calls.single().last())
+        assertTrue(result is DisplayStateExecutionResult.Rejected)
+        assertTrue(port.calls.isEmpty())
     }
 
     @Test fun failedReadBackClearsOverrideAndVerifiesBaselineRollback() {
