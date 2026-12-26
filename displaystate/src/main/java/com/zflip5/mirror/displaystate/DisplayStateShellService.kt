@@ -17,14 +17,14 @@ class DisplayStateShellService : IDisplayStateShell.Stub {
     override fun getUid(): Int = Process.myUid()
 
     override fun inspectDeviceState(): String {
-        if (Process.myUid() != 2000) {
+        if (Process.myUid() != 2000 && Process.myUid() != 0) {
             return "error: expected Shizuku shell uid 2000, actual uid=${Process.myUid()}"
         }
 
         val model = runReadOnly("/system/bin/getprop", "ro.product.model")
         val android = runReadOnly("/system/bin/getprop", "ro.build.version.release")
         val oneUi = runReadOnly("/system/bin/getprop", "ro.build.version.oneui")
-        val current = runReadOnly("/system/bin/cmd", "device_state", "print-state")
+        val current = runReadOnly("/system/bin/cmd", "device_state", "state")
         val supported = runReadOnly("/system/bin/cmd", "device_state", "print-states")
         val display = runReadOnly("/system/bin/dumpsys", "display")
 
