@@ -155,6 +155,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val currentDeviceState = runCommand("/system/bin/cmd", "device_state", "state")
         val supportedDeviceStates = runCommand("/system/bin/cmd", "device_state", "print-states")
         val displayCommandHelp = runCommand("/system/bin/cmd", "display", "help")
+        val shellDeviceStatePermission = runCommand(
+            "/system/bin/cmd", "package", "check-permission",
+            "android.permission.CONTROL_DEVICE_STATE", "com.android.shell", "0"
+        )
         fun relevant(source: String, patterns: List<String>, limit: Int = 10): String {
             val found = source.lineSequence().filter { line -> patterns.any { line.contains(it, ignoreCase = true) } }.take(limit).joinToString("\n").take(1800)
             return found.ifBlank { "未检索到相关字段" }
@@ -194,6 +198,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine(supportedDeviceStates.take(6000))
             appendLine("--- display command help (read-only) ---")
             appendLine(displayCommandHelp.take(3000))
+            appendLine("--- shell CONTROL_DEVICE_STATE permission ---")
+            appendLine("uid=${Process.myUid()} package=com.android.shell")
+            appendLine(shellDeviceStatePermission.take(1000))
         }
     }
 
