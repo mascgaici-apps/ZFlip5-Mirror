@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 120
-        versionName = "1.5.80-ui-widget-test"
+        versionCode = 121
+        versionName = "1.5.81-cover-widget-fix-test"
     }
 
     buildFeatures {
