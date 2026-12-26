@@ -55,7 +55,7 @@ class DisplayStateShellService : IDisplayStateShell.Stub {
             }
         }
         if (report.length <= MAX_REPORT_CHARS) return report
-        val marker = "\\n[report-truncated: exceeded ${MAX_REPORT_CHARS} characters; earlier sections may be incomplete]\\n"
+        val marker = "\n[report-truncated: exceeded ${MAX_REPORT_CHARS} characters; earlier sections may be incomplete]\n"
         return report.take(MAX_REPORT_CHARS - marker.length) + marker
     }
 
