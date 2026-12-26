@@ -54,6 +54,9 @@ object DisplayStateCommandGate {
         if (freshSupportedStates.map { it.identifier }.distinct().size != freshSupportedStates.size) {
             return rejected("Fresh supported-state inventory contains duplicate identifiers.")
         }
+        if (freshSupportedStates.map { normalize(it.name) }.distinct().size != freshSupportedStates.size) {
+            return rejected("Fresh supported-state inventory contains ambiguous duplicate state names.")
+        }
 
         val expected = when (mode) {
             DisplayMode.OUTER_ONLY -> "CLOSED"
