@@ -32,6 +32,90 @@ object TouchServer {
         while (true) {
             val line = input.readLine() ?: break
             val parts = line.trim().split(' ')
+            if (parts.firstOrNull() == "P") {
+                if (parts.size < 8) { println("ERR|malformed_multitouch|" + line); System.out.flush(); continue }
+                val action = parts[1].toIntOrNull()
+                val pointerCount = parts[2].toIntOrNull()
+                val mode = parts[3].toIntOrNull()?.coerceIn(0, 2) ?: 0
+                val sourceDownTime = parts[4].toLongOrNull()
+                val sourceEventTime = parts[5].toLongOrNull()
+                val sequence = parts[6].toLongOrNull() ?: -1L
+                if (action == null || pointerCount == null || pointerCount !in 1..10 ||
+                    parts.size != 7 + pointerCount || sourceDownTime == null || sourceEventTime == null
+                ) { println("ERR|invalid_multitouch_header|" + line); System.out.flush(); continue }
+                val masked = action and MotionEvent.ACTION_MASK
+                val actionIndex = (action and MotionEvent.ACTION_POINTER_INDEX_MASK) shr MotionEvent.ACTION_POINTER_INDEX_SHIFT
+                if (masked !in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE,
+                        MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL) ||
+                    ((masked == MotionEvent.ACTION_POINTER_DOWN || masked == MotionEvent.ACTION_POINTER_UP) && actionIndex !in 0 until pointerCount) ||
+                    (masked == MotionEvent.ACTION_DOWN && pointerCount != 1) ||
+                    (masked == MotionEvent.ACTION_UP && pointerCount != 1)
+                ) { println("ERR|invalid_multitouch_action|" + line); System.out.flush(); continue }
+
+                val values = ArrayList<FloatArray>(pointerCount)
+                val ids = HashSet<Int>()
+                var invalid = false
+                for (i in 0 until pointerCount) {
+                    val fields = parts[7 + i].split(':')
+                    if (fields.size != 5) { invalid = true; break }
+                    val id = fields[0].toIntOrNull()
+                    val x = fields[1].toFloatOrNull()
+                    val y = fields[2].toFloatOrNull()
+                    val pressure = fields[3].toFloatOrNull()
+                    val size = fields[4].toFloatOrNull()
+                    if (id == null || id !in 0..31 || !ids.add(id) || x == null || y == null ||
+                        pressure == null || size == null || !x.isFinite() || !y.isFinite() ||
+                        !pressure.isFinite() || !size.isFinite()
+                    ) { invalid = true; break }
+                    values.add(floatArrayOf(id.toFloat(), x, y, pressure.coerceIn(0f, 1f), size.coerceIn(0f, 1f)))
+                }
+                if (invalid || values.size != pointerCount) {
+                    println("ERR|invalid_multitouch_pointer|" + line); System.out.flush(); continue
+                }
+                val now = SystemClock.uptimeMillis()
+                val normalized = gestureState?.acceptMulti(masked, pointerCount, actionIndex, sourceDownTime, sourceEventTime, now)
+                if (strictGesturePolicy && normalized == null) {
+                    println("ACK|0|seq=" + sequence + " mode=" + mode + " action=" + action +
+                        " display=" + displayId + " error=" + gestureState?.rejectionReason)
+                    System.out.flush(); continue
+                }
+                if (normalized != null) downTime = normalized.downTime
+                else if (masked == MotionEvent.ACTION_DOWN) downTime = sourceDownTime.takeIf { it > 0L } ?: now
+                val eventTime = normalized?.eventTime ?: sourceEventTime.takeIf { it >= downTime } ?: now
+                val properties = Array(pointerCount) { i ->
+                    MotionEvent.PointerProperties().apply {
+                        id = values[i][0].toInt()
+                        toolType = MotionEvent.TOOL_TYPE_FINGER
+                    }
+                }
+                val coordinates = Array(pointerCount) { i ->
+                    MotionEvent.PointerCoords().apply {
+                        x = values[i][1]; y = values[i][2]
+                        pressure = values[i][3]; size = values[i][4]
+                    }
+                }
+                val event = MotionEvent.obtain(downTime, eventTime, action, pointerCount, properties, coordinates,
+                    0, 0, 1f, 1f, 0, 0, InputDevice.SOURCE_TOUCHSCREEN, 0)
+                val started = SystemClock.elapsedRealtime()
+                try {
+                    setDisplayId.invoke(event, displayId)
+                    val accepted = inject.invoke(inputManager, event, mode) as? Boolean ?: false
+                    val elapsed = SystemClock.elapsedRealtime() - started
+                    println("ACK|" + (if (accepted) 1 else 0) + "|seq=" + sequence + " action=" + action +
+                        " pointers=" + pointerCount + " mode=" + mode + " display=" + displayId + " elapsedMs=" + elapsed)
+                    System.out.flush()
+                    if (!accepted) Log.e(TAG, "Multi-touch injection returned false action=" + action + " pointers=" + pointerCount)
+                    else Log.i(TAG, "Multi-touch event accepted action=" + action + " pointers=" + pointerCount + " elapsedMs=" + elapsed)
+                } catch (t: Throwable) {
+                    val cause = t.cause ?: t
+                    val detail = cause.javaClass.simpleName + ":" + (cause.message ?: "no_message")
+                    println("ACK|0|seq=" + sequence + " action=" + action + " pointers=" + pointerCount +
+                        " mode=" + mode + " display=" + displayId + " error=" + detail)
+                    System.out.flush()
+                    Log.e(TAG, "Multi-touch injection failed: " + detail, cause)
+                } finally { event.recycle() }
+                continue
+            }
             if (parts.size !in 3..7) { println("ERR|malformed|" + line); System.out.flush(); continue }
             val kind = parts[0].singleOrNull()
             val finger = parts[2].split(':')

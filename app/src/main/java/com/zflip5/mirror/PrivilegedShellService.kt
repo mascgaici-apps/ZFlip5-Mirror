@@ -30,6 +30,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var mirrorScale = 0f
     @Volatile private var mirrorPositionX = 0f
     @Volatile private var mirrorPositionY = 0f
+    @Volatile private var mirrorWindowLocked = false
     private val touchLock = Any()
     private var coverPointerActive = false
     private val touchReplayExecutor = Executors.newSingleThreadExecutor { Thread(it, "mirror-input-replay").apply { isDaemon = true } }
@@ -108,6 +109,37 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             mirrorScale, mirrorPositionX, mirrorPositionY,
             mirrorViewportOrientation.toFloat()
         )
+    }
+
+    override fun hasActiveMirror(): Boolean = synchronized(mirrorLock) {
+        activeMirrorSurface?.isValid == true &&
+            mirrorSourceWidth > 0 && mirrorSourceHeight > 0 &&
+            mirrorHostWidth > 0 && mirrorHostHeight > 0
+    }
+
+    override fun setMirrorWindowLocked(locked: Boolean): Boolean = synchronized(mirrorLock) {
+        if (activeMirrorSurface?.isValid != true || mirrorSourceWidth <= 0 || mirrorHostWidth <= 0) {
+            mirrorWindowLocked = false
+            return@synchronized false
+        }
+        mirrorWindowLocked = locked
+        true
+    }
+
+    override fun isMirrorWindowLocked(): Boolean = mirrorWindowLocked
+
+    override fun resetMirrorTransform(): Boolean {
+        val fit = synchronized(mirrorLock) {
+            if (activeMirrorSurface?.isValid != true ||
+                mirrorSourceWidth <= 0 || mirrorSourceHeight <= 0 ||
+                mirrorHostWidth <= 0 || mirrorHostHeight <= 0
+            ) null else DisplayContentTransform.fitCenter(
+                mirrorHostWidth, mirrorHostHeight, mirrorSourceWidth, mirrorSourceHeight
+            )
+        } ?: return false
+        val restored = updateMirrorTransform(fit.scale, fit.left, fit.top)
+        if (restored) synchronized(mirrorLock) { mirrorWindowLocked = false }
+        return restored
     }
 
     /** Detect Samsung software and both physical/logical display geometry at runtime. */
@@ -542,6 +574,79 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         queued
     }
 
+    override fun sendMultiTouchEvent(
+        action: Int, pointerIds: IntArray, xs: FloatArray, ys: FloatArray,
+        pressures: FloatArray, sizes: FloatArray, pointerCount: Int,
+        downTime: Long, eventTime: Long
+    ): Boolean = synchronized(touchLock) {
+        val masked = action and android.view.MotionEvent.ACTION_MASK
+        val actionIndex = (action and android.view.MotionEvent.ACTION_POINTER_INDEX_MASK) shr
+            android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT
+        if (pointerCount !in 1..10 ||
+            pointerIds.size < pointerCount || xs.size < pointerCount || ys.size < pointerCount ||
+            pressures.size < pointerCount || sizes.size < pointerCount ||
+            pointerIds.take(pointerCount).any { it !in 0..31 } ||
+            pointerIds.take(pointerCount).distinct().size != pointerCount ||
+            (0 until pointerCount).any { index ->
+                !xs[index].isFinite() || !ys[index].isFinite() ||
+                    !pressures[index].isFinite() || !sizes[index].isFinite()
+            }
+        ) return@synchronized false
+
+        val kind = when (masked) {
+            android.view.MotionEvent.ACTION_DOWN -> 'D'
+            android.view.MotionEvent.ACTION_MOVE -> 'M'
+            android.view.MotionEvent.ACTION_UP -> 'U'
+            android.view.MotionEvent.ACTION_CANCEL -> 'C'
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> 'P'
+            android.view.MotionEvent.ACTION_POINTER_UP -> 'Q'
+            else -> return@synchronized false
+        }
+        if ((masked == android.view.MotionEvent.ACTION_POINTER_DOWN ||
+                masked == android.view.MotionEvent.ACTION_POINTER_UP) &&
+            (pointerCount < 2 || actionIndex !in 0 until pointerCount)
+        ) return@synchronized false
+        if (masked == android.view.MotionEvent.ACTION_DOWN && pointerCount != 1) return@synchronized false
+        if (masked == android.view.MotionEvent.ACTION_UP && pointerCount != 1) return@synchronized false
+        if (masked == android.view.MotionEvent.ACTION_DOWN && !ensureTouchServerLocked()) return@synchronized false
+        if (masked == android.view.MotionEvent.ACTION_DOWN) activeGestureMode = if (diagnosticModeArmed) 2 else 0
+
+        coverEventCount.incrementAndGet()
+        val sequence = touchEventSequence.incrementAndGet()
+        touchMappingInfo = "multi-pointer count=$pointerCount action=$masked display=0"
+        lastCoverEvent = "seq=$sequence multi action=$action pointers=$pointerCount ids=" +
+            pointerIds.take(pointerCount).joinToString(",") + " display=0 mode=$activeGestureMode"
+        val mode = activeGestureMode
+        val line = buildString {
+            append("P ").append(action).append(' ').append(pointerCount).append(' ')
+                .append(mode).append(' ').append(downTime).append(' ')
+                .append(eventTime).append(' ').append(sequence)
+            for (index in 0 until pointerCount) {
+                append(' ').append(pointerIds[index]).append(':')
+                    .append(xs[index]).append(':').append(ys[index]).append(':')
+                    .append(pressures[index].coerceIn(0f, 1f)).append(':')
+                    .append(sizes[index].coerceIn(0f, 1f))
+            }
+        }
+        val generation = touchGeneration
+        try {
+            // Do not coalesce any multi-pointer frame: pointer transitions and MOVE
+            // coordinates must remain ordered for Android's gesture recognizer.
+            touchWriteExecutor.execute {
+                synchronized(touchLock) { writeTouchLineLocked(line, generation, kind) }
+            }
+            lastTouchResult = "多点触控事件 $kind（$pointerCount 指）已加入有序输入队列"
+            if (masked == android.view.MotionEvent.ACTION_UP || masked == android.view.MotionEvent.ACTION_CANCEL) {
+                if (activeGestureMode == 2) diagnosticModeArmed = false
+                activeGestureMode = 0
+            }
+            true
+        } catch (t: Throwable) {
+            lastTouchResult = "多点触控队列不可用：" + t.javaClass.simpleName + ": " + t.message
+            false
+        }
+    }
+
     private fun writeTouchLocked(kind: Char, x: Float, y: Float, downTime: Long, eventTime: Long, sequence: Long): Boolean {
         val writer = touchWriter
         if (writer == null || touchProcess?.isAlive != true) {
@@ -646,6 +751,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         mirrorScale = 0f
         mirrorPositionX = 0f
         mirrorPositionY = 0f
+        mirrorWindowLocked = false
         if (mirror != null) {
             val surfaceClass = SurfaceControl::class.java
             val transactionClass = Class.forName("android.view.SurfaceControl\$Transaction")

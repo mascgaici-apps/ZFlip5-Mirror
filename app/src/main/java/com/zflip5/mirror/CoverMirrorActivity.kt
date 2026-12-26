@@ -82,7 +82,7 @@ class CoverMirrorActivity : Activity() {
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
             .processNameSuffix("display_control")
-            .version(34)
+            .version(35)
     }
 
     private val connection = object : ServiceConnection {
@@ -338,6 +338,24 @@ class CoverMirrorActivity : Activity() {
     private fun forwardCoverTouch(event: MotionEvent) {
         if (!surfaceReady || surfaceWidth <= 0 || surfaceHeight <= 0) return
         val bridge = remote ?: return
+
+        // Sample the lock state once per gesture; sync any transform changed by an external tile.
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+            lockedTouchGestureActive = false
+            val transformSynced = syncDisplayTransformFromBridge(bridge)
+            if (runCatching { bridge.isMirrorWindowLocked() }.getOrDefault(false)) {
+                if (!transformSynced) return
+                touchTransform = currentDisplayTransform() ?: return
+                lockedTouchGestureActive = true
+                forwardLockedTouch(bridge, event)
+                return
+            }
+        }
+        if (lockedTouchGestureActive) {
+            forwardLockedTouch(bridge, event)
+            return
+        }
+
         when (event.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> {
                 if (event.pointerCount >= 2) {
@@ -418,6 +436,80 @@ class CoverMirrorActivity : Activity() {
         if (!accepted && action == MotionEvent.ACTION_DOWN) touchActive = false
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             touchActive = false
+            touchTransform = null
+        }
+    }
+
+    /** Refresh the inverse map from the authoritative transform in the Shizuku service. */
+    private fun syncDisplayTransformFromBridge(bridge: IPrivilegedShell): Boolean {
+        val state = runCatching { bridge.getMirrorTransform() }.getOrNull() ?: return false
+        if (state.size < 8) return false
+        val width = state[0].toInt()
+        val height = state[1].toInt()
+        val hostWidth = state[2].toInt()
+        val hostHeight = state[3].toInt()
+        val scale = state[4]
+        val rotation = state[7].toInt()
+        if (width <= 0 || height <= 0 || hostWidth != surfaceWidth ||
+            hostHeight != surfaceHeight || !scale.isFinite() || scale <= 0f || rotation !in 0..3
+        ) return false
+        displaySourceWidth = width
+        displaySourceHeight = height
+        displayHostWidth = hostWidth
+        displayHostHeight = hostHeight
+        touchSourceWidth = width
+        touchSourceHeight = height
+        touchPhysicalWidth = width
+        touchPhysicalHeight = height
+        touchRotation = rotation
+        displayOrientationKey = if (width >= height) "landscape" else "portrait"
+        baseFitScale = DisplayContentTransform.fitCenter(hostWidth, hostHeight, width, height).scale
+        displayScale = scale
+        displayLeft = state[5]
+        displayTop = state[6]
+        zoomFactor = (displayScale / baseFitScale).coerceIn(0.5f, 4f)
+        return displayLeft.isFinite() && displayTop.isFinite()
+    }
+
+    /** Forward every pointer and its transition to Display 0 while the window is fixed. */
+    private fun forwardLockedTouch(bridge: IPrivilegedShell, event: MotionEvent) {
+        val action = event.actionMasked
+        if (action !in listOf(
+                MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE,
+                MotionEvent.ACTION_POINTER_UP, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL
+            )
+        ) return
+        val transform = touchTransform ?: return
+        val count = event.pointerCount
+        if (count !in 1..10) return
+        val ids = IntArray(count)
+        val xs = FloatArray(count)
+        val ys = FloatArray(count)
+        val pressures = FloatArray(count)
+        val sizes = FloatArray(count)
+        for (index in 0 until count) {
+            val mapped = transform.mapCoverPoint(
+                event.getX(index), event.getY(index),
+                clampToContent = action != MotionEvent.ACTION_DOWN
+            ) ?: return
+            ids[index] = event.getPointerId(index)
+            xs[index] = mapped.first
+            ys[index] = mapped.second
+            pressures[index] = event.getPressure(index)
+            sizes[index] = event.getSize(index)
+        }
+        val accepted = runCatching {
+            bridge.sendMultiTouchEvent(
+                event.action, ids, xs, ys, pressures, sizes, count,
+                event.downTime, event.eventTime
+            )
+        }.getOrDefault(false)
+        if (!accepted && action == MotionEvent.ACTION_DOWN) {
+            lockedTouchGestureActive = false
+            touchTransform = null
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            lockedTouchGestureActive = false
             touchTransform = null
         }
     }

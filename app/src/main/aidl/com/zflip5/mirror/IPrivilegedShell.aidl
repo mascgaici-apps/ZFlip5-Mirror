@@ -17,5 +17,10 @@ interface IPrivilegedShell {
     boolean injectCoverTouch(int action, float x, float y, long downTime, long eventTime, int hostWidth, int hostHeight);
     boolean sendTouchEvent(int action, float x, float y, float coverX, float coverY, int coverWidth, int coverHeight, int rotation, int physicalWidth, int physicalHeight, int logicalWidth, int logicalHeight, long downTime, long eventTime);
     boolean updateMirrorTransform(float scale, float positionX, float positionY);
+    boolean sendMultiTouchEvent(int action, in int[] pointerIds, in float[] xs, in float[] ys, in float[] pressures, in float[] sizes, int pointerCount, long downTime, long eventTime);
+    boolean hasActiveMirror();
+    boolean setMirrorWindowLocked(boolean locked);
+    boolean isMirrorWindowLocked();
+    boolean resetMirrorTransform();
     String detachCoverSurface();
 }
