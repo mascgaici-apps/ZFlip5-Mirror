@@ -118,11 +118,16 @@ class VerifiedDisplayStateExecutor(
         baseline: ShellDeviceState,
         reason: String
     ): DisplayStateExecutionResult.Failed {
+        // Restore the exact state captured immediately before this operation.
+        // A generic "reset" can change a pre-existing posture override, so it is not
+        // a valid rollback for an arbitrary baseline.
         val rollbackResult = runCatching {
-            port.executeFixed(listOf("/system/bin/cmd", "device_state", "state", "reset"))
+            port.executeFixed(
+                listOf("/system/bin/cmd", "device_state", "state", baseline.identifier.toString())
+            )
         }.getOrElse {
             return DisplayStateExecutionResult.Failed(
-                reason = "$reason Rollback command threw ${it.javaClass.simpleName}: ${it.message}",
+                reason = "$reason Baseline restore command threw ${it.javaClass.simpleName}: ${it.message}",
                 rollbackVerified = false,
                 restoredState = null
             )
