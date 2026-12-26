@@ -9,6 +9,7 @@ This Android library is isolated from the mirror runtime and is included as a se
 - Binds a dedicated Shizuku UserService (`DisplayStateShellService`) for read-only `cmd device_state` and `dumpsys display` diagnostics.
 - Uses Shizuku's supported UserService mechanism, not the private/deprecated `Shizuku.newProcess` API.
 - Parses supported device-state names dynamically; it does not assume state IDs.
+- Resolves only the verified `CLOSED`/`FOLDED` and `CONCURRENT_INNER_DEFAULT` names; inner-only is modeled as clearing the temporary override, not guessing a state ID.
 - Exposes a controller boundary for future transitions.
 - Rejects all mode-change requests until a device-specific, authorized backend is verified.
 
