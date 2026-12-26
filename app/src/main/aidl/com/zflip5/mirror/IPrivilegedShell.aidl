@@ -23,4 +23,5 @@ interface IPrivilegedShell {
     boolean isMirrorWindowLocked();
     boolean resetMirrorTransform();
     String detachCoverSurface();
+    String detachCoverSurfaceForReattach();
 }
