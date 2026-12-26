@@ -3,8 +3,6 @@ package com.zflip5.mirror
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.Activity
 import android.app.AlertDialog
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.content.ServiceConnection
@@ -139,39 +137,18 @@ class MainActivity : Activity() {
             setPadding(28, 28, 28, 28)
             text = "Z Flip5 Mirror\n\n正在检查外屏触控权限……"
         }
-        val copyButton = Button(this).apply {
-            text = "复制诊断报告"
-            isEnabled = false
-            setOnClickListener {
-                if (lastDiagnosticsReport.isBlank()) {
-                    Toast.makeText(this@MainActivity, "请先读取诊断报告", Toast.LENGTH_SHORT).show()
-                } else {
-                    val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Z Flip5 Mirror diagnostics", lastDiagnosticsReport))
-                    Toast.makeText(this@MainActivity, "诊断报告已复制，可以粘贴发送", Toast.LENGTH_LONG).show()
-                }
-            }
-        }
-        val shareButton = Button(this).apply {
-            text = "分享诊断报告"
-            isEnabled = false
-            setOnClickListener {
-                if (lastDiagnosticsReport.isNotBlank()) {
-                    val send = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Z Flip5 Mirror 诊断报告")
-                        putExtra(Intent.EXTRA_TEXT, lastDiagnosticsReport)
-                    }
-                    startActivity(Intent.createChooser(send, "发送诊断报告"))
-                }
-            }
-        }
         val startMirrorButton = Button(this).apply {
             text = "启动镜像"
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_media_play, 0, 0, 0)
+            compoundDrawablePadding = (12 * resources.displayMetrics.density).toInt()
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener { requestMirrorStart() }
         }
         val diagnosticsButton = Button(this).apply {
             text = "读取诊断报告（无需 Shizuku）"
+            setCompoundDrawablesWithIntrinsicBounds(android.R.drawable.ic_menu_info_details, 0, 0, 0)
+            compoundDrawablePadding = (12 * resources.displayMetrics.density).toInt()
+            gravity = Gravity.CENTER_VERTICAL
             setOnClickListener {
                 val bridgeAtClick = remote
                 val canBindForDiagnostics = runCatching {
@@ -205,22 +182,28 @@ class MainActivity : Activity() {
                         status.text = report
                         text = "重新读取诊断报告"
                         isEnabled = true
-                        copyButton.isEnabled = true
-                        shareButton.isEnabled = true
                     }
                 }.start()
             }
         }
+        val density = resources.displayMetrics.density
+        val horizontalInset = (20 * density).toInt()
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.TOP
-            addView(startMirrorButton, LinearLayout.LayoutParams(-1, -2))
-            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, -2))
-            addView(copyButton, LinearLayout.LayoutParams(-1, -2))
-            addView(shareButton, LinearLayout.LayoutParams(-1, -2))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(horizontalInset, (64 * density).toInt(), horizontalInset, (28 * density).toInt())
+            addView(startMirrorButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()).apply {
+                bottomMargin = (14 * density).toInt()
+            })
+            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()).apply {
+                bottomMargin = (24 * density).toInt()
+            })
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
-        setContentView(ScrollView(this).apply { addView(content) })
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(content)
+        })
 
         val crashFile = File(filesDir, CRASH_FILE)
         val previousCrash = runCatching { crashFile.takeIf { it.exists() }?.readText() }.getOrNull()
