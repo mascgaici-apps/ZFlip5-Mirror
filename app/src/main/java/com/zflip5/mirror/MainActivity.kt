@@ -369,7 +369,7 @@ class MainActivity : Activity() {
                 "镜像诊断通道尚未连接。无障碍：${if (isAccessibilityServiceEnabled()) "已开启" else "未开启"}；Shizuku：${if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "已连接" else "未连接"}。"
             }
             val deviceStateReport = DeviceStateInventory(this).buildReport()
-            val report = mirrorReport + "\\n\\n" + deviceStateReport
+            val report = mirrorReport + "\n\n" + deviceStateReport
             runOnUiThread {
                 val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
                 clipboard.setPrimaryClip(ClipData.newPlainText("ZFlip5-Mirror 诊断报告", report))
