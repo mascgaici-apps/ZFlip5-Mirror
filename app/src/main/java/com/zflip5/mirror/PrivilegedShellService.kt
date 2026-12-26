@@ -169,7 +169,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
     }
 
-    override fun startInnerMirror(): String {
+    override fun startInnerMirror(): String = synchronized(mirrorLock) {
         // Keep the inner logical display active while folded; completed cover gestures
         // are replayed with the platform input command onto Display 0.
         val state = runCommand("/system/bin/cmd", "device_state", "state", "4")
