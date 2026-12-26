@@ -96,8 +96,14 @@ class CoverMirrorActivity : Activity() {
             remote = null
             bindingRequested = false
             attached = false
-            updateStatus("镜像服务断开，正在重连……")
-            scheduleAttach()
+            if (closeOnlyRequested) {
+                // A close-only transition must never recreate the mirror surface.
+                // The privileged service will fail closed if teardown cannot be acknowledged.
+                updateStatus("正在关闭外屏镜像，等待系统确认……")
+            } else {
+                updateStatus("镜像服务断开，正在重连……")
+                scheduleAttach()
+            }
         }
     }
 
