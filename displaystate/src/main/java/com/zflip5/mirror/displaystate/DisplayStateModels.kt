@@ -42,3 +42,9 @@ sealed interface DisplayModeRequestResult {
     data class Rejected(val reason: String) : DisplayModeRequestResult
     data class Unsupported(val reason: String) : DisplayModeRequestResult
 }
+
+/** Device-state record parsed from the Shizuku shell diagnostic output. */
+data class ShellDeviceState(
+    val identifier: Int,
+    val name: String
+)
