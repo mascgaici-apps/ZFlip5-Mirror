@@ -57,13 +57,19 @@ object DisplayStateCommandGate {
         if (freshSupportedStates.map { normalize(it.name) }.distinct().size != freshSupportedStates.size) {
             return rejected("Fresh supported-state inventory contains ambiguous duplicate state names.")
         }
+        val currentMatches = freshSupportedStates.filter {
+            it.identifier == currentState.identifier && normalize(it.name) == normalize(currentState.name)
+        }
+        if (currentMatches.size != 1) {
+            return rejected("Current state does not match exactly one entry in the fresh supported-state inventory.")
+        }
 
         val expected = when (mode) {
             DisplayMode.OUTER_ONLY -> "CLOSED"
             DisplayMode.DUAL -> "CONCURRENT_INNER_DEFAULT"
             DisplayMode.INNER_ONLY -> "SYSTEM_DEFAULT"
         }
-        if (plan.mode != mode || plan.targetStateName.trim().uppercase() != expected) {
+        if (plan.mode != mode || normalize(plan.targetStateName) != normalize(expected)) {
             return rejected("The candidate plan does not match the selected display mode.")
         }
 
