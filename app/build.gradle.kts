@@ -16,8 +16,8 @@ android {
         applicationId = "com.zflip5.mirror"
         minSdk = 29
         targetSdk = 35
-        versionCode = 124
-        versionName = "1.5.84-mirror-lock-multitouch-test"
+        versionCode = 125
+        versionName = "1.5.85-mirror-tile-stability-test"
     }
 
     buildFeatures {
