@@ -20,3 +20,8 @@ android {
         jvmTarget = "17"
     }
 }
+
+dependencies {
+    // Shell access is used only by this isolated module for read-only device-state inspection.
+    implementation("dev.rikka.shizuku:api:13.1.5")
+}
