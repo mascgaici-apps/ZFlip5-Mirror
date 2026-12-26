@@ -151,6 +151,10 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         val inputDump = runCommand("/system/bin/dumpsys", "input")
         val windowDump = runCommand("/system/bin/dumpsys", "window", "displays")
         val displayDump = runCommand("/system/bin/dumpsys", "display")
+        val surfaceFlingerDump = runCommand("/system/bin/dumpsys", "SurfaceFlinger", "--display-id")
+        val currentDeviceState = runCommand("/system/bin/cmd", "device_state", "state")
+        val supportedDeviceStates = runCommand("/system/bin/cmd", "device_state", "print-states")
+        val displayCommandHelp = runCommand("/system/bin/cmd", "display", "help")
         fun relevant(source: String, patterns: List<String>, limit: Int = 10): String {
             val found = source.lineSequence().filter { line -> patterns.any { line.contains(it, ignoreCase = true) } }.take(limit).joinToString("\n").take(1800)
             return found.ifBlank { "未检索到相关字段" }
@@ -178,8 +182,18 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
             appendLine(relevant(inputDump, listOf("Focused", "focus", "displayId=0", "Injection", "Dispatching"), 12))
             appendLine("--- window display focus ---")
             appendLine(relevant(windowDump, listOf("Display #0", "mCurrentFocus", "mFocusedApp", "mInputMethodTarget"), 12))
-            appendLine("--- display 0 state ---")
-            appendLine(relevant(displayDump, listOf("DisplayDeviceInfo", "mDisplayId=0", "Display 0", "state=ON", "mState=ON"), 10))
+            appendLine("--- display manager (dumpsys display) ---")
+            appendLine(relevant(displayDump, listOf("DisplayDeviceInfo", "mDisplayId=", "Display ", "state=ON", "state=OFF", "mState="), 24))
+            appendLine("--- window manager displays ---")
+            appendLine(relevant(windowDump, listOf("Display #", "mCurrentFocus", "mFocusedApp", "mDisplayId", "state="), 24))
+            appendLine("--- SurfaceFlinger display ids ---")
+            appendLine(surfaceFlingerDump.take(5000).ifBlank { "未返回内容" })
+            appendLine("--- current device state ---")
+            appendLine(currentDeviceState.take(3000))
+            appendLine("--- supported device states ---")
+            appendLine(supportedDeviceStates.take(6000))
+            appendLine("--- display command help (read-only) ---")
+            appendLine(displayCommandHelp.take(3000))
         }
     }
 
