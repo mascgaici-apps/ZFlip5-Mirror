@@ -36,10 +36,11 @@ class VerifiedDisplayStateExecutorTest {
                 return DisplayStateShellCommandResult(if (failReset) 1 else 0, "exit=${if (failReset) 1 else 0}")
             }
             val id = target?.toIntOrNull()
-            if (!ignoreSet && id != null) {
+            val failedRestore = failReset && id == baselineState().identifier
+            if (!ignoreSet && id != null && !failedRestore) {
                 current = inventory.firstOrNull { it.identifier == id } ?: current
             }
-            return DisplayStateShellCommandResult(0, "exit=0")
+            return DisplayStateShellCommandResult(if (failedRestore) 1 else 0, "exit=" + if (failedRestore) 1 else 0)
         }
 
         companion object {
@@ -96,7 +97,7 @@ class VerifiedDisplayStateExecutorTest {
         assertTrue(result is DisplayStateExecutionResult.Failed)
         assertTrue((result as DisplayStateExecutionResult.Failed).rollbackVerified)
         assertEquals(baseline, result.restoredState)
-        assertEquals("reset", port.calls.last().last())
+        assertEquals("3", port.calls.last().last())
     }
 
     @Test fun rejectsWithoutReleaseReceiptBeforeExecutingAnything() {
