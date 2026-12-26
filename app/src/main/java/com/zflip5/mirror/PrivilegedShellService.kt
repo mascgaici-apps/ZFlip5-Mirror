@@ -3,6 +3,7 @@ package com.zflip5.mirror
 import android.content.Context
 import android.hardware.display.DisplayManager
 import android.os.Process
+import android.os.Binder
 import android.util.Log
 import android.view.SurfaceControl
 import android.util.DisplayMetrics
@@ -11,6 +12,7 @@ import kotlin.math.roundToInt
 import java.io.BufferedWriter
 import java.io.OutputStreamWriter
 import java.util.concurrent.Executors
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -66,11 +68,22 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var activeGestureMode = 0
     @Volatile private var deviceStateOverridden = false
     @Volatile private var displayTransitionReleaseInProgress = false
+    @Volatile private var coverActivityCloseLatch: CountDownLatch? = null
 
     constructor() : super()
     constructor(context: Context) : super() { appContext = context.applicationContext }
 
     override fun getUid(): Int = Process.myUid()
+
+    override fun acknowledgeCoverMirrorActivityClosed() {
+        val expectedUid = appContext?.applicationInfo?.uid ?: return
+        val callingUid = Binder.getCallingUid()
+        if (callingUid != expectedUid) {
+            Log.w("PrivilegedShellService", "Rejected cover Activity close acknowledgement from uid=$callingUid")
+            return
+        }
+        coverActivityCloseLatch?.countDown()
+    }
 
     override fun getTouchStatus(): String = lastTouchResult
 
@@ -238,12 +251,26 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
         // Do not hold mirrorLock here: CoverMirrorActivity.onNewIntent/onDestroy call
         // detachCoverSurface()/restoreDeviceState() back into this Binder service.
+        val closeAck = CountDownLatch(1)
+        coverActivityCloseLatch = closeAck
         val closeActivity = runCommand(
             "/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
             "-n", COVER_COMPONENT, "-a", ACTION_CLOSE
         )
         if (!closeActivity.startsWith("exit=0")) {
+            coverActivityCloseLatch = null
             return "release=failed; resourcesStopped=true; coverActivityClose=${summarize(closeActivity)}"
+        }
+        val activityClosed = try {
+            closeAck.await(2500L, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        } finally {
+            coverActivityCloseLatch = null
+        }
+        if (!activityClosed) {
+            return "release=failed; resourcesStopped=true; coverActivityClose=ack-timeout"
         }
 
         // Phase 2: after the Activity has been asked to close, reset only the override
