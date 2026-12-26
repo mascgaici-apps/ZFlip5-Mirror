@@ -75,6 +75,17 @@ class VerifiedDisplayStateExecutor(
             is DisplayStateCommandGateResult.Authorized -> Unit
         }
 
+        // Clearing the temporary override is not equivalent to restoring a known
+        // system-default posture. The current shell port can read only the effective
+        // state, not the committed physical posture independently. Until that second
+        // source is available, fail closed rather than treating baseline equality as
+        // proof that SYSTEM_DEFAULT was applied.
+        if (request.mode == DisplayMode.INNER_ONLY) {
+            return DisplayStateExecutionResult.Rejected(
+                "System-default posture cannot yet be independently verified; inner-only transition is disabled."
+            )
+        }
+
         val command = (authorization as DisplayStateCommandGateResult.Authorized).command
         val commandResult = runCatching { port.executeFixed(command.arguments) }
             .getOrElse {
@@ -87,7 +98,7 @@ class VerifiedDisplayStateExecutor(
         val after = port.readCurrentState()
         val afterInventory = port.readSupportedStates()
         val verified = commandResult.exitCode == 0 && when (request.mode) {
-            DisplayMode.INNER_ONLY -> after == baseline && isKnownState(after, afterInventory)
+            DisplayMode.INNER_ONLY -> false
             DisplayMode.OUTER_ONLY, DisplayMode.DUAL ->
                 after != null &&
                     after.identifier == command.arguments.lastOrNull()?.toIntOrNull() &&
