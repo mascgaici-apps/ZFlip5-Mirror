@@ -153,6 +153,10 @@ class CoverMirrorActivity : Activity() {
                 android.util.Log.e("CoverMirrorActivity", "Tile control failed: $requested", it)
             }.getOrDefault(false)
 
+            android.util.Log.i(
+                "ZFlip5MirrorTile",
+                "command=${requested} success=${success} attached=${attached} serviceLocked=${runCatching { bridge?.isMirrorWindowLocked() ?: false }.getOrDefault(false)} result=${message}"
+            )
             setResultCode(if (success) Activity.RESULT_OK else Activity.RESULT_CANCELED)
             setResultData(message)
         }
@@ -178,13 +182,16 @@ class CoverMirrorActivity : Activity() {
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         buildUi()
+        registerTileControlReceiver()
         Shizuku.addBinderReceivedListenerSticky(binderReceived)
         Shizuku.addBinderDeadListener(binderDead)
         ensureBound()
     }
 
-    override fun onStart() {
-        super.onStart()
+    // Keep the private tile receiver alive for the whole mirror Activity lifetime.
+    // Multi-display task visibility changes must not silently disable the control tiles.
+    private fun registerTileControlReceiver() {
+        if (tileReceiverRegistered) return
         val filter = IntentFilter(ACTION_TILE_CONTROL)
         if (Build.VERSION.SDK_INT >= 33) {
             registerReceiver(tileControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
@@ -195,12 +202,10 @@ class CoverMirrorActivity : Activity() {
         tileReceiverRegistered = true
     }
 
-    override fun onStop() {
-        if (tileReceiverRegistered) {
-            runCatching { unregisterReceiver(tileControlReceiver) }
-            tileReceiverRegistered = false
-        }
-        super.onStop()
+    private fun unregisterTileControlReceiver() {
+        if (!tileReceiverRegistered) return
+        runCatching { unregisterReceiver(tileControlReceiver) }
+        tileReceiverRegistered = false
     }
 
     override fun onResume() {
@@ -247,11 +252,16 @@ class CoverMirrorActivity : Activity() {
         if (width <= 0 || height <= 0 || rotation !in 0..3) return
         if (width == displaySourceWidth && height == displaySourceHeight && rotation == touchRotation) return
 
+        android.util.Log.w(
+            "ZFlip5MirrorSurface",
+            "source geometry changed old=${displaySourceWidth}x${displaySourceHeight}/r${touchRotation} new=${width}x${height}/r${rotation}; rebuilding"
+        )
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
         attached = false
         touchActive = false
         touchTransform = null
+        lockedTouchGestureActive = false
         transformGestureActive = false
         suppressTouchUntilAllUp = false
         displaySourceWidth = 0
@@ -278,6 +288,7 @@ class CoverMirrorActivity : Activity() {
         handler.removeCallbacks(geometryCheck)
         handler.removeCallbacks(persistTransform)
         persistDisplayTransform()
+        unregisterTileControlReceiver()
         Shizuku.removeBinderReceivedListener(binderReceived)
         Shizuku.removeBinderDeadListener(binderDead)
         // Always detach on Activity destruction, including system recreation and
@@ -323,11 +334,18 @@ class CoverMirrorActivity : Activity() {
                 val geometryChanged = surfaceWidth > 0 && surfaceHeight > 0 &&
                     (surfaceWidth != width || surfaceHeight != height)
                 if (geometryChanged) {
+                    android.util.Log.w(
+                        "ZFlip5MirrorSurface",
+                        "host Surface size changed old=${surfaceWidth}x${surfaceHeight} new=${width}x${height}; rebuilding"
+                    )
                     handler.removeCallbacks(persistTransform)
                     persistDisplayTransform()
                     attached = false
                     touchActive = false
                     touchTransform = null
+                    lockedTouchGestureActive = false
+                    transformGestureActive = false
+                    suppressTouchUntilAllUp = false
                     displaySourceWidth = 0
                     displaySourceHeight = 0
                     displayHostWidth = 0
@@ -342,8 +360,14 @@ class CoverMirrorActivity : Activity() {
                 if (!attached) scheduleAttach()
             }
             override fun surfaceDestroyed(holder: SurfaceHolder) {
+                android.util.Log.w("ZFlip5MirrorSurface", "host Surface destroyed")
                 surfaceReady = false
                 attached = false
+                touchActive = false
+                touchTransform = null
+                lockedTouchGestureActive = false
+                transformGestureActive = false
+                suppressTouchUntilAllUp = false
                 detachQuietly()
             }
         })
@@ -721,6 +745,17 @@ class CoverMirrorActivity : Activity() {
             if (result.startsWith("内屏画面镜像已附加")) {
                 if (initializeDisplayTransform(bridge)) {
                     attached = true
+                    // A newly attached host starts with a fresh gesture state. The
+                    // service-side lock preference is preserved independently.
+                    touchActive = false
+                    touchTransform = null
+                    lockedTouchGestureActive = false
+                    transformGestureActive = false
+                    suppressTouchUntilAllUp = false
+                    android.util.Log.i(
+                        "ZFlip5MirrorSurface",
+                        "Activity attached host=${surfaceWidth}x${surfaceHeight} serviceLocked=${runCatching { bridge.isMirrorWindowLocked() }.getOrDefault(false)}"
+                    )
                     retries = 0
                     statusView.postDelayed({ statusView.visibility = View.GONE }, 900L)
                 } else {
