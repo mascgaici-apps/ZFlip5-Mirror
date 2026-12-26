@@ -17,13 +17,13 @@ abstract class MirrorWindowTileService : TileService() {
     protected enum class Command { LOCK, UNLOCK, RESET }
     protected abstract val command: Command
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler = Handler(Looper.getMainLooper())
     private var remote: IPrivilegedShell? = null
     private var bindingRequested = false
     private var commandPending = false
     private var destroyed = false
 
-    private val args by lazy {
+    private val args: Shizuku.UserServiceArgs by lazy {
         Shizuku.UserServiceArgs(ComponentName(this, PrivilegedShellService::class.java))
             .daemon(true)
             .tag("zflip5-mirror-shell-v1")
@@ -31,7 +31,7 @@ abstract class MirrorWindowTileService : TileService() {
             .version(35)
     }
 
-    private val bindTimeout = Runnable {
+    private val bindTimeout: Runnable = Runnable {
         if (bindingRequested && commandPending && !destroyed) {
             Log.e(TAG, "Tile service bind timed out: $command")
             commandPending = false
@@ -41,7 +41,7 @@ abstract class MirrorWindowTileService : TileService() {
         }
     }
 
-    private val connection = object : ServiceConnection {
+    private val connection: ServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             mainHandler.removeCallbacks(bindTimeout)
             bindingRequested = false
