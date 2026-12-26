@@ -44,6 +44,7 @@ class CoverMirrorActivity : Activity() {
     }
     private var remote: IPrivilegedShell? = null
     private var bindingRequested = false
+    private var closeOnlyRequested = false
     private var surfaceReady = false
     private var surfaceWidth = 0
     private var surfaceHeight = 0
@@ -89,7 +90,7 @@ class CoverMirrorActivity : Activity() {
         override fun onServiceConnected(name: ComponentName, service: IBinder) {
             bindingRequested = false
             remote = IPrivilegedShell.Stub.asInterface(service)
-            scheduleAttach()
+            if (closeOnlyRequested) finishCloseRequest() else scheduleAttach()
         }
         override fun onServiceDisconnected(name: ComponentName) {
             remote = null
@@ -115,7 +116,13 @@ class CoverMirrorActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (intent?.action == ACTION_CLOSE) {
-            finishAndRemoveTask()
+            closeOnlyRequested = true
+            Shizuku.addBinderReceivedListenerSticky(binderReceived)
+            Shizuku.addBinderDeadListener(binderDead)
+            ensureBound()
+            handler.postDelayed({
+                if (closeOnlyRequested && !isFinishing) finishAndRemoveTask()
+            }, 3000L)
             return
         }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -520,6 +527,31 @@ class CoverMirrorActivity : Activity() {
             @Suppress("DEPRECATION")
             decor.systemUiVisibility = (View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY)
         }
+    }
+
+    /**
+     * Handles ACTION_CLOSE when no existing singleTask Activity instance was available
+     * for onNewIntent. It must not attach a Surface; it only confirms the same teardown
+     * contract used by onDestroy and then exits.
+     */
+    private fun finishCloseRequest() {
+        if (!closeOnlyRequested || isFinishing) return
+        val bridge = remote ?: return
+        closeOnlyRequested = false
+        val detached = runCatching {
+            bridge.detachCoverSurface().startsWith("外屏镜像已解除")
+        }.getOrDefault(false)
+        val restored = if (detached) {
+            runCatching {
+                val result = bridge.restoreDeviceState()
+                result.startsWith("设备折叠状态恢复：exit=0") ||
+                    result.startsWith("无需恢复设备折叠状态")
+            }.getOrDefault(false)
+        } else false
+        if (detached && restored) {
+            runCatching { bridge.acknowledgeCoverMirrorActivityClosed() }
+        }
+        finishAndRemoveTask()
     }
 
     private fun ensureBound() {
