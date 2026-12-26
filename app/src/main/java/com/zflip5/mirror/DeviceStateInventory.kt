@@ -64,7 +64,7 @@ class DeviceStateInventory(private val context: Context) {
                 appendLine("managerClass=${manager.javaClass.name}")
                 appendLine("supportedStateCount=${states.size}")
                 appendLine("[supported-states]")
-                stateLines.forEach(::appendLine)
+                stateLines.forEach { appendLine(it) }
                 appendLine("[request-api-signatures]")
                 appendLine(requestMethods.joinToString().ifBlank { "应用进程未公开 requestState/cancelStateRequest 方法" })
                 appendLine("说明：只检查接口与权限，不调用 requestState/cancelStateRequest，不改变折叠姿态。")
