@@ -1,7 +1,11 @@
 package com.zflip5.mirror
 
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.content.ServiceConnection
@@ -101,6 +105,59 @@ class CoverMirrorActivity : Activity() {
         }
     }
 
+    private var tileReceiverRegistered = false
+    private val tileControlReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val requested = intent?.getStringExtra(EXTRA_TILE_COMMAND)
+            val bridge = remote
+            var message = "镜像控制命令无效"
+            val success = runCatching {
+                if (isFinishing || isDestroyed || !attached || !surfaceReady ||
+                    bridge == null || !bridge.hasActiveMirror()
+                ) {
+                    message = "当前没有可控制的镜像窗口，请先启动镜像"
+                    false
+                } else if (touchActive || transformGestureActive || lockedTouchGestureActive) {
+                    message = "请先抬起手指，再执行窗口控制"
+                    false
+                } else {
+                    when (requested) {
+                        "lock" -> {
+                            val applied = bridge.setMirrorWindowLocked(true) && bridge.isMirrorWindowLocked()
+                            message = if (applied) "镜像窗口已固定；双指操作将传给内屏" else "固定失败，请重试"
+                            applied
+                        }
+                        "unlock" -> {
+                            val applied = bridge.setMirrorWindowLocked(false) && !bridge.isMirrorWindowLocked()
+                            message = if (applied) "已取消窗口固定" else "取消固定失败，请重试"
+                            applied
+                        }
+                        "reset" -> {
+                            val applied = bridge.resetMirrorTransform()
+                            if (applied) {
+                                handler.removeCallbacks(persistTransform)
+                                transformPreferences.edit().clear().apply()
+                                val synced = syncDisplayTransformFromBridge(bridge)
+                                message = if (synced) "镜像窗口已还原到初始位置和大小" else "已还原窗口；触控变换同步失败"
+                                applied && synced
+                            } else {
+                                message = "还原失败，请确认镜像窗口仍有效"
+                                false
+                            }
+                        }
+                        else -> false
+                    }
+                }
+            }.onFailure {
+                message = "控制命令异常：${it.javaClass.simpleName}"
+                android.util.Log.e("CoverMirrorActivity", "Tile control failed: $requested", it)
+            }.getOrDefault(false)
+
+            setResultCode(if (success) Activity.RESULT_OK else Activity.RESULT_CANCELED)
+            setResultData(message)
+        }
+    }
+
     private val binderReceived = Shizuku.OnBinderReceivedListener { runOnUiThread { ensureBound() } }
     private val binderDead = Shizuku.OnBinderDeadListener {
         runOnUiThread {
@@ -124,6 +181,26 @@ class CoverMirrorActivity : Activity() {
         Shizuku.addBinderReceivedListenerSticky(binderReceived)
         Shizuku.addBinderDeadListener(binderDead)
         ensureBound()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        val filter = IntentFilter(ACTION_TILE_CONTROL)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(tileControlReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(tileControlReceiver, filter)
+        }
+        tileReceiverRegistered = true
+    }
+
+    override fun onStop() {
+        if (tileReceiverRegistered) {
+            runCatching { unregisterReceiver(tileControlReceiver) }
+            tileReceiverRegistered = false
+        }
+        super.onStop()
     }
 
     override fun onResume() {
@@ -679,5 +756,7 @@ class CoverMirrorActivity : Activity() {
         private const val COVER_DISPLAY_ID = 1
         const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
         const val ACTION_CLOSE = "com.zflip5.mirror.action.CLOSE_COVER_MIRROR"
+        const val ACTION_TILE_CONTROL = "com.zflip5.mirror.action.TILE_CONTROL"
+        const val EXTRA_TILE_COMMAND = "tile_command"
     }
 }
