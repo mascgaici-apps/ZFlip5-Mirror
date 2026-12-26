@@ -17,7 +17,7 @@ android {
         minSdk = 29
         targetSdk = 35
         versionCode = 107
-        versionName = "1.5.50-ui-polish-test-v107"
+        versionName = "1.5.67-ui-polish-test"
     }
 
     buildFeatures {
