@@ -68,6 +68,7 @@ class CoverMirrorActivity : Activity() {
     private var displayHostHeight = 0
     private var displayOrientationKey = "portrait"
     private var zoomFactor = 1f
+    private var lockedTouchGestureActive = false
     private var transformGestureActive = false
     private var suppressTouchUntilAllUp = false
     private var gestureStartSpan = 0f
