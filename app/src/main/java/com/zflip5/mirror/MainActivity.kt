@@ -188,16 +188,20 @@ class MainActivity : Activity() {
         }
         val density = resources.displayMetrics.density
         val horizontalInset = (20 * density).toInt()
-        val content = LinearLayout(this).apply {
+        val actions = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(horizontalInset, (64 * density).toInt(), horizontalInset, (28 * density).toInt())
+            gravity = Gravity.CENTER
             addView(startMirrorButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()).apply {
                 bottomMargin = (14 * density).toInt()
             })
-            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()).apply {
-                bottomMargin = (24 * density).toInt()
-            })
+            addView(diagnosticsButton, LinearLayout.LayoutParams(-1, (56 * density).toInt()))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(horizontalInset, 0, horizontalInset, (24 * density).toInt())
+            minimumHeight = resources.displayMetrics.heightPixels
+            addView(actions, LinearLayout.LayoutParams(-1, 0, 1f))
             addView(status, LinearLayout.LayoutParams(-1, -2))
         }
         setContentView(ScrollView(this).apply {
