@@ -3,7 +3,7 @@ name: Android signed build
 
 on:
   push:
-    branches: [main]
+    branches: [main, ui/main-screen-polish-from-1.5.50]
   pull_request:
     branches: [main]
   workflow_dispatch:
