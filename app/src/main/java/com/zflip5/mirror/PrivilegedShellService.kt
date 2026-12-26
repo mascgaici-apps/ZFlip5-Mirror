@@ -320,20 +320,22 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
                 transactionClass.getMethod("apply").invoke(transaction)
                 val inputReady = synchronized(touchLock) { ensureTouchServerLocked() }
                 if (!inputReady) {
-                    removeMirrorSurfaceLocked()
+                    // A failed reattach is still part of the existing mirror session.
+                    // Keep the requested lock so the Activity's retry can restore it.
+                    removeMirrorSurfaceLocked(clearLock = false)
                     return@synchronized "镜像层已创建，但触摸输入进程启动失败：" + lastTouchResult
                 }
                 mirrorWindowLocked = preserveWindowLock
                 Log.i("ZFlip5MirrorSurface", "attach success host=${hostWidth}x${hostHeight} lockRestored=${preserveWindowLock}")
                 "内屏画面镜像已附加。\\n面板模式：${bufferWidth}×${bufferHeight}\\n逻辑视口：${logicalWidth}×${logicalHeight}（输入方向=${viewportOrientation}）\\n外屏承载区：${hostWidth}×${hostHeight}\\n画面区域：${"%.1f".format(java.util.Locale.US, transform.contentWidth)}×${"%.1f".format(java.util.Locale.US, transform.contentHeight)}\\nScale=${transform.scale} Position=(${"%.1f".format(java.util.Locale.US, transform.left)},${"%.1f".format(java.util.Locale.US, transform.top)})"
             } catch (t: Throwable) {
-                stopSurfaceMirrorLocked()
+                // Keep lock intent across transient SurfaceControl failures. A terminal
+                // detachCoverSurface() remains the only path that clears this preference.
+                synchronized(touchLock) { stopTouchServerLocked() }
+                removeMirrorSurfaceLocked(clearLock = false)
                 val cause = t.cause ?: t
-                Log.e("ZFlip5MirrorSurface", "attach failed", cause)
+                Log.e("ZFlip5MirrorSurface", "attach failed; lock intent retained=${preserveWindowLock}", cause)
                 "镜像创建失败：${cause.javaClass.simpleName}: ${cause.message}"
-            } finally {
-                // Never leave a stale ACTIVE lock after an unsuccessful attach.
-                if (activeMirrorSurface?.isValid != true) mirrorWindowLocked = false
             }
         }
 
