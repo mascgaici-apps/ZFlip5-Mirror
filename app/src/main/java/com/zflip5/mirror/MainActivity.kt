@@ -505,7 +505,14 @@ class MainActivity : Activity() {
     }
 
     private fun showStatus(message: String) {
-        runOnUiThread { if (::status.isInitialized) status.text = message }
+        runOnUiThread {
+            if (::status.isInitialized) {
+                val accessibility = if (isAccessibilityServiceEnabled()) "已开启" else "未开启"
+                val shizuku = if (runCatching { Shizuku.pingBinder() }.getOrDefault(false)) "已连接" else "未连接"
+                val shell = if (remote != null) "已连接" else "未连接"
+                status.text = "无障碍：$accessibility   ·   Shizuku：$shizuku\\n显示控制：$shell\\n$message"
+            }
+        }
     }
 
     companion object {
