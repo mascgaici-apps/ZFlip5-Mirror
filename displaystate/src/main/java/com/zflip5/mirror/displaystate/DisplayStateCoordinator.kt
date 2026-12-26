@@ -5,6 +5,9 @@ package com.zflip5.mirror.displaystate
  * The displaystate module never issues mirror commands or resets device-state overrides.
  */
 interface MirrorRuntimePort {
+    /** False when the app cannot reliably query the mirror service state. */
+    fun isStatusReliable(): Boolean = true
+
     fun isActive(): Boolean
 
     /** Must stop touch forwarding, detach the mirror surface, and release mirror-owned state. */
@@ -34,11 +37,18 @@ class DisplayStateCoordinator(
 ) {
     @Synchronized
     fun request(mode: DisplayMode, shizukuAvailable: Boolean): DisplayModeRequestResult {
-        if (mirror.isActive() && mode == DisplayMode.DUAL) {
+        if (!shizukuAvailable || !mirror.isStatusReliable()) {
+            return DisplayModeRequestResult.Rejected(
+                "无法可靠确认镜像服务状态或 Shizuku 未授权，已阻止屏幕状态切换。"
+            )
+        }
+
+        val initialMirrorActive = mirror.isActive()
+        if (initialMirrorActive && mode == DisplayMode.DUAL) {
             return DisplayModeRequestResult.AlreadySatisfied(mode)
         }
 
-        val mirrorWasActive = mirror.isActive()
+        val mirrorWasActive = initialMirrorActive
         if (mirrorWasActive) {
             when (val release = mirror.stopAndReleaseForDisplayTransition()) {
                 MirrorReleaseResult.Released -> Unit
