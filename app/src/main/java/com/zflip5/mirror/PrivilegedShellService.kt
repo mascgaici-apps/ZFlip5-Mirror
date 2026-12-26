@@ -204,6 +204,44 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         }
     }
 
+
+    /**
+     * True while any mirror-owned resource or device-state override is still held.
+     * This deliberately treats partial startup as active so callers fail closed.
+     */
+    override fun isMirrorRuntimeActive(): Boolean = synchronized(mirrorLock) {
+        deviceStateOverridden ||
+            activeMirrorSurface != null ||
+            synchronized(touchLock) { touchProcess?.isAlive == true || touchWriter != null }
+    }
+
+    /**
+     * Atomic lifecycle release for the display-state coordinator.
+     * Stop touch forwarding and detach the SurfaceControl mirror before resetting
+     * only the override owned by this mirror service.
+     */
+    override fun releaseMirrorForDisplayTransition(): String = synchronized(mirrorLock) {
+        stopSurfaceMirrorLocked()
+        val stateResult = if (deviceStateOverridden) {
+            runCommand("/system/bin/cmd", "device_state", "state", "reset")
+        } else {
+            "exit=0 (no mirror override owned)"
+        }
+        if (stateResult.startsWith("exit=0")) {
+            deviceStateOverridden = false
+        }
+
+        val stillActive = deviceStateOverridden ||
+            activeMirrorSurface != null ||
+            synchronized(touchLock) { touchProcess?.isAlive == true || touchWriter != null }
+
+        if (!stateResult.startsWith("exit=0") || stillActive) {
+            "release=failed; state=${summarize(stateResult)}; stillActive=$stillActive"
+        } else {
+            "release=success; touch=stopped; surface=detached; state=${summarize(stateResult)}"
+        }
+    }
+
     override fun restoreDeviceState(): String = synchronized(mirrorLock) {
         if (!deviceStateOverridden) return@synchronized "无需恢复设备折叠状态。"
         val result = runCommand("/system/bin/cmd", "device_state", "state", "reset")
