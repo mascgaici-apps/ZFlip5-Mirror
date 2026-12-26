@@ -65,6 +65,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     @Volatile private var diagnosticModeArmed = true
     @Volatile private var activeGestureMode = 0
     @Volatile private var deviceStateOverridden = false
+    @Volatile private var displayTransitionReleaseInProgress = false
 
     constructor() : super()
     constructor(context: Context) : super() { appContext = context.applicationContext }
@@ -170,6 +171,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
     }
 
     override fun startInnerMirror(): String = synchronized(mirrorLock) {
+        displayTransitionReleaseInProgress = false
         // Keep the inner logical display active while folded; completed cover gestures
         // are replayed with the platform input command onto Display 0.
         val state = runCommand("/system/bin/cmd", "device_state", "state", "4")
@@ -225,6 +227,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         // Close the cover Activity only after dropping the lock: its onDestroy callback
         // calls back into this service to detach the surface and restore device state.
         val releaseResult = synchronized(mirrorLock) {
+            displayTransitionReleaseInProgress = true
             stopSurfaceMirrorLocked()
             val stateResult = if (deviceStateOverridden) {
                 runCommand("/system/bin/cmd", "device_state", "state", "reset")
@@ -271,6 +274,9 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
 
     override fun attachCoverSurface(hostSurface: SurfaceControl, hostWidth: Int, hostHeight: Int): String =
         synchronized(mirrorLock) {
+            if (displayTransitionReleaseInProgress) {
+                return@synchronized "屏幕状态切换正在释放镜像资源，暂不接受新的外屏镜像 Surface。"
+            }
             if (!hostSurface.isValid) return@synchronized "错误：外屏承载窗口 Surface 无效。"
             if (hostWidth <= 0 || hostHeight <= 0) return@synchronized "错误：外屏窗口尺寸无效（${hostWidth}×${hostHeight}）。"
             val context = appContext ?: return@synchronized "错误：Shizuku 服务没有取得 Android Context。"
