@@ -15,6 +15,11 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Bundle
+import android.os.Build
+import com.zflip5.mirror.displaystate.DeviceStateParser
+import com.zflip5.mirror.displaystate.DisplayMode
+import com.zflip5.mirror.displaystate.DisplayStatePlanResult
+import com.zflip5.mirror.displaystate.DisplayStateTransitionPlanner
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -274,18 +279,83 @@ class MainActivity : Activity() {
 
     private fun showScreenModeMenu() {
         val choices = arrayOf("双屏", "仅外屏", "仅内屏")
+        val modes = arrayOf(DisplayMode.DUAL, DisplayMode.OUTER_ONLY, DisplayMode.INNER_ONLY)
         AlertDialog.Builder(this)
             .setTitle("屏幕状态")
-            .setItems(choices) { _, which ->
-                val selected = choices[which]
-                AlertDialog.Builder(this)
-                    .setTitle("暂不可切换")
-                    .setMessage("“$selected”模式目前没有 1.5.50 稳定接口支持。为保护现有镜像与触控功能，本次不会发送系统状态切换请求。")
-                    .setPositiveButton("知道了", null)
-                    .show()
-            }
+            .setItems(choices) { _, which -> inspectDisplayModePlan(choices[which], modes[which]) }
             .setNegativeButton("取消", null)
             .show()
+    }
+
+    /**
+     * Read-only preflight for the selected mode. It intentionally does not apply a plan.
+     * Uses only commands already on the mirror UserService read-only allowlist.
+     */
+    private fun inspectDisplayModePlan(label: String, mode: DisplayMode) {
+        val bridge = remote
+        if (bridge == null || !runCatching {
+                bridge.asBinder().isBinderAlive && bridge.asBinder().pingBinder()
+            }.getOrDefault(false)) {
+            showStatus("显示控制服务未连接，无法读取设备状态；没有执行切换。")
+            return
+        }
+
+        showStatus("正在读取设备折叠状态与镜像占用情况……")
+        Thread {
+            val report = runCatching {
+                val shizukuAvailable = Shizuku.pingBinder() &&
+                    Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+                val mirrorActive = bridge.isMirrorRuntimeActive()
+                val currentOutput = bridge.execute("cmd device_state state")
+                val supportedOutput = bridge.execute("cmd device_state print-states")
+                val current = DeviceStateParser.parseCurrentState(currentOutput)
+                val supported = DeviceStateParser.parseSupportedStates(supportedOutput)
+
+                if (mirrorActive && mode == DisplayMode.DUAL) {
+                    "$label：当前镜像服务已占用双屏状态。\n\n结果：已满足，不会重复发送系统命令。"
+                } else {
+                    when (val plan = DisplayStateTransitionPlanner.plan(
+                        model = Build.MODEL,
+                        mode = mode,
+                        currentState = current,
+                        supportedStates = supported,
+                        mirrorReleased = !mirrorActive,
+                        shizukuAvailable = shizukuAvailable
+                    )) {
+                        is DisplayStatePlanResult.Ready -> {
+                            val p = plan.plan
+                            "$label：已生成只读候选计划。\n\n" +
+                                "当前状态：${current?.name ?: "无法识别"} (ID=${current?.identifier ?: "?"})\n" +
+                                "目标状态：${p.targetStateName}\n" +
+                                "目标 ID：${p.targetStateId ?: "不使用数字 ID"}\n" +
+                                "动作：${p.action}\n\n" +
+                                "说明：${p.reason}\n\n本测试版只检查，不会执行切换。"
+                        }
+                        is DisplayStatePlanResult.AlreadySatisfied ->
+                            "$label：设备当前状态已经满足该模式。\n\n没有执行任何系统修改。"
+                        is DisplayStatePlanResult.Rejected ->
+                            "$label：安全检查未通过。\n\n${plan.reason}\n\n没有执行任何系统修改。"
+                        is DisplayStatePlanResult.Unsupported ->
+                            "$label：当前设备状态清单不足以支持该模式。\n\n${plan.reason}\n\n没有执行任何系统修改。"
+                    }
+                } + "\n\n检测机型：${Build.MODEL}\n当前状态原始输出：\n$currentOutput\n\n支持状态原始输出：\n$supportedOutput"
+            }.getOrElse {
+                "$label：读取设备状态失败。\n\n${it.javaClass.simpleName}: ${it.message}\n\n没有执行任何系统修改。"
+            }
+            runOnUiThread {
+                showStatus(report.lineSequence().take(5).joinToString("\n"))
+                AlertDialog.Builder(this)
+                    .setTitle("$label · 状态检查")
+                    .setMessage(report)
+                    .setPositiveButton("知道了", null)
+                    .setNeutralButton("复制报告") { _, _ ->
+                        val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("屏幕状态检查报告", report))
+                        showStatus("屏幕状态检查报告已复制。")
+                    }
+                    .show()
+            }
+        }.start()
     }
 
     private fun readAndCopyDiagnostics() {
