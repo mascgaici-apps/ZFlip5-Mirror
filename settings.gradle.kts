@@ -10,4 +10,4 @@ dependencyResolutionManagement {
     repositories { google(); mavenCentral() }
 }
 rootProject.name = "ZFlip5Mirror"
-include(":app")
+include(":app", ":displaystate")
