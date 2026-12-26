@@ -3,7 +3,7 @@ name: Android signed build
 
 on:
   push:
-    branches: [main, feature/1.5.80-ui-widget-stable-1.5.50]
+    branches: [main, feature/1.5.80-ui-widget-stable-1.5.50, feature/1.5.84-mirror-lock-multitouch-tiles]
   pull_request:
     branches: [main]
   workflow_dispatch:
