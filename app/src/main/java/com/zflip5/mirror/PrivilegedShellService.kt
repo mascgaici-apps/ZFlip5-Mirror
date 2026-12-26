@@ -221,6 +221,16 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
      * only the override owned by this mirror service.
      */
     override fun releaseMirrorForDisplayTransition(): String = synchronized(mirrorLock) {
+        // Close the singleTask cover activity first so its SurfaceView cannot reattach
+        // a fresh mirror surface after this service has released the current one.
+        val closeActivity = runCommand(
+            "/system/bin/am", "start", "--display", COVER_DISPLAY_ID,
+            "-n", COVER_COMPONENT, "-a", ACTION_CLOSE
+        )
+        if (!closeActivity.startsWith("exit=0")) {
+            return@synchronized "release=failed; coverActivityClose=${summarize(closeActivity)}"
+        }
+
         stopSurfaceMirrorLocked()
         val stateResult = if (deviceStateOverridden) {
             runCommand("/system/bin/cmd", "device_state", "state", "reset")
@@ -238,7 +248,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         if (!stateResult.startsWith("exit=0") || stillActive) {
             "release=failed; state=${summarize(stateResult)}; stillActive=$stillActive"
         } else {
-            "release=success; touch=stopped; surface=detached; state=${summarize(stateResult)}"
+            "release=success; coverActivity=closed; touch=stopped; surface=detached; state=${summarize(stateResult)}"
         }
     }
 
@@ -738,6 +748,7 @@ class PrivilegedShellService : IPrivilegedShell.Stub {
         private const val SOURCE_DISPLAY_ID = 0
         private const val COVER_DISPLAY_ID = "1"
         private const val ACTION_SHOW = "com.zflip5.mirror.action.SHOW_COVER_MIRROR"
+        private const val ACTION_CLOSE = "com.zflip5.mirror.action.CLOSE_COVER_MIRROR"
         private const val COVER_COMPONENT = "com.zflip5.mirror/.CoverMirrorActivity"
     }
 }
