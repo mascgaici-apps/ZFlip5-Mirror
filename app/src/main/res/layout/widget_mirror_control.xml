@@ -24,57 +24,25 @@
         android:gravity="center"
         android:weightSum="2">
 
-        <LinearLayout
+        <Button
             android:id="@+id/widget_mirror_start"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
-            android:orientation="vertical"
-            android:gravity="center"
-            android:background="#263D55"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="启动镜像">
-            <ImageView
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:src="@drawable/ic_widget_mirror"
-                android:contentDescription="@null" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="启动镜像"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:paddingTop="6dp" />
-        </LinearLayout>
+            android:text="启动镜像"
+            android:textAllCaps="false"
+            android:textSize="16sp"
+            android:contentDescription="启动镜像" />
 
-        <LinearLayout
+        <Button
             android:id="@+id/widget_system_settings"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
             android:layout_marginStart="8dp"
-            android:orientation="vertical"
-            android:gravity="center"
-            android:background="#263D55"
-            android:clickable="true"
-            android:focusable="true"
-            android:contentDescription="进入系统设置首页">
-            <ImageView
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:src="@drawable/ic_widget_system_settings"
-                android:contentDescription="@null" />
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="系统设置"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold"
-                android:paddingTop="6dp" />
-        </LinearLayout>
+            android:text="系统设置"
+            android:textAllCaps="false"
+            android:textSize="16sp"
+            android:contentDescription="进入系统设置首页" />
     </LinearLayout>
 </LinearLayout>
